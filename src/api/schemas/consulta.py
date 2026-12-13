@@ -1,11 +1,11 @@
 """Schemas for consulta endpoints."""
 
 from typing import Literal, Optional
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ConfigDict
 
 
 class ConsultaRequest(BaseModel):
-    """Request model for fuel price consultation."""
+    """Request model for fuel price consultation (agregador -> client)."""
 
     combustivel: Literal[
         "gasolina_comum",
@@ -18,14 +18,40 @@ class ConsultaRequest(BaseModel):
         default="concorrente", description="Estratégia de consulta aos postos"
     )
 
-    class Config:
-        json_schema_extra = {
+    model_config = ConfigDict(
+        json_schema_extra={
             "example": {
                 "combustivel": "gasolina_comum",
                 "cidade": "Belém",
                 "estrategia": "concorrente",
             }
         }
+    )
+
+
+class PostoConsultaRequest(BaseModel):
+    """Request model for posto consultation (agregador -> posto HTTP).
+
+    Diferente de ConsultaRequest, NÃO inclui 'estrategia' — a estratégia
+    é responsabilidade do agregador, não dos postos individuais.
+    """
+
+    combustivel: Literal[
+        "gasolina_comum",
+        "gasolina_aditivada",
+        "etanol",
+        "diesel_s10",
+    ] = Field(..., description="Tipo de combustível")
+    cidade: str = Field(..., min_length=1, description="Nome da cidade (Região Norte)")
+
+    model_config = ConfigDict(
+        json_schema_extra={
+            "example": {
+                "combustivel": "gasolina_comum",
+                "cidade": "Belém",
+            }
+        }
+    )
 
 
 class PostoResultado(BaseModel):
@@ -38,8 +64,8 @@ class PostoResultado(BaseModel):
     )
     mensagem: Optional[str] = Field(default=None, description="Mensagem de erro, se houver")
 
-    class Config:
-        json_schema_extra = {
+    model_config = ConfigDict(
+        json_schema_extra={
             "example": {
                 "posto": "A",
                 "preco": 6.19,
@@ -47,6 +73,7 @@ class PostoResultado(BaseModel):
                 "mensagem": None,
             }
         }
+    )
 
 
 class ConsultaResponse(BaseModel):
@@ -64,8 +91,8 @@ class ConsultaResponse(BaseModel):
     )
     tempo_ms: float = Field(..., description="Tempo total da consulta em milissegundos")
 
-    class Config:
-        json_schema_extra = {
+    model_config = ConfigDict(
+        json_schema_extra={
             "example": {
                 "consulta": {
                     "combustivel": "gasolina_comum",
@@ -84,6 +111,7 @@ class ConsultaResponse(BaseModel):
                 "tempo_ms": 612.5,
             }
         }
+    )
 
 
 class HealthResponse(BaseModel):
@@ -92,3 +120,13 @@ class HealthResponse(BaseModel):
     status: str = "ok"
     service: str = "agregador-combustiveis-api"
     version: str = "1.0.0"
+
+    model_config = ConfigDict(
+        json_schema_extra={
+            "example": {
+                "status": "ok",
+                "service": "agregador-combustiveis-api",
+                "version": "1.0.0",
+            }
+        }
+    )

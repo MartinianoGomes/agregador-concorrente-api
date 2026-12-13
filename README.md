@@ -15,7 +15,7 @@ Trabalho 1 da disciplina **Sistemas Distribuídos** (UNIFESSPA/FACSI), Prof. Gle
 
 ## Documentação
 
-- Especificação de requisitos e modelagem UML: [Google Doc do grupo](https://claude.ai/artifact/T1jSLmcGik6xKXDqK5aL2B) (editável).
+- Especificação de requisitos e modelagem UML: [Google Doc do grupo](https://docs.google.com/document/d/1abc/edit) (editável — substituir pelo link real).
 - Protocolo de aplicação (JSON sobre TCP): [`PROTOCOLO.md`](PROTOCOLO.md).
 - Guia de contribuição (branches, commits, PRs): [`CONTRIBUTING.md`](CONTRIBUTING.md).
 
@@ -34,7 +34,17 @@ Trabalho 1 da disciplina **Sistemas Distribuídos** (UNIFESSPA/FACSI), Prof. Gle
 │   ├── protocolo.py              # Constantes e helpers do protocolo JSON
 │   ├── posto.py                  # Servidor TCP de um posto (4 instâncias em portas 6001-6004)
 │   ├── agregador.py              # Servidor agregador TCP (porta 5000)
-│   └── cliente.py                # Cliente CLI TCP
+│   ├── cliente.py                # Cliente CLI TCP
+│   └── api/                      # Backend FastAPI (novo)
+│       ├── core/                 # Configuração, logging
+│       ├── schemas/              # Pydantic models (request/response)
+│       ├── routes/               # Endpoints da API
+│       ├── services/             # Lógica de negócio
+│       │   ├── posto_http.py     # Servidor HTTP/REST de um posto (portas 6001-6004)
+│       │   ├── posto_client.py   # Cliente HTTP assíncrono para postos
+│       │   └── agregador_service.py
+│       ├── dependencies.py       # Injeção de dependência FastAPI
+│       └── main.py               # Factory da aplicação + entry point
 ├── scripts/
 │   ├── preparar_csvs.py          # Baixa o CSV da ANP e gera 4 recortes por rede
 │   ├── run_all.sh                # Sobe postos + agregador em uma só execução (Linux/Mac)
@@ -107,7 +117,7 @@ python -m src.cliente --host localhost --porta 5000
    # Edite .env se necessário
    ```
 
-2. **Inicie os postos HTTP** (cada um em um terminal separado, ou adapte run_all.sh):
+2. **Inicie os 4 postos HTTP** (cada um em um terminal separado):
    ```bash
    # Posto A
    python -m src.api.services.posto_http --nome A --porta 6001 --anp data/anp_posto_a.csv
@@ -119,6 +129,9 @@ python -m src.cliente --host localhost --porta 5000
    python -m src.api.services.posto_http --nome D --porta 6004 --anp data/anp_posto_d.csv
    ```
 
+   > **Dica:** Use `--latencia-ms N` para simular latência artificial (ex.: `--latencia-ms 200`).
+   > Use os endpoints `/admin/indisponivel` e `/admin/disponivel` para simular falhas.
+
 3. **Inicie o backend FastAPI** (em outro terminal):
    ```bash
    python -m src.api.main
@@ -128,19 +141,31 @@ python -m src.cliente --host localhost --porta 5000
 
 4. **Teste a API**:
    ```bash
-   # Health check
+   # Health check do agregador
    curl http://localhost:8000/health
 
-   # Consulta de preços
+   # Health check de um posto individual
+   curl http://localhost:6001/health
+
+   # Consulta de preços no agregador (POST JSON)
    curl -X POST http://localhost:8000/api/consultas/combinar \
      -H "Content-Type: application/json" \
      -d '{"combustivel": "gasolina_comum", "cidade": "Belém", "estrategia": "concorrente"}'
 
-   # Documentação interativa
-   # Abra http://localhost:8000/docs no navegador
-   ```
+   # Consulta de preços no agregador (GET query params)
+   curl "http://localhost:8000/api/consultas/combinar?combustivel=gasolina_comum&cidade=Belém&estrategia=concorrente"
 
-> **Nota:** Os servidores HTTP dos postos (`posto_http`) serão implementados na issue #8. Por enquanto, a API FastAPI roda mas os postos precisam estar disponíveis via HTTP nas portas 6001-6004.
+   # Consulta direta em um posto (GET query params)
+   curl "http://localhost:6001/api/consulta?combustivel=gasolina_comum&cidade=Belém"
+
+   # Simular indisponibilidade de um posto (para testes)
+   curl -X POST http://localhost:6001/admin/indisponivel
+   curl -X POST http://localhost:6001/admin/disponivel
+
+   # Documentação interativa (Swagger UI)
+   # Agregador: http://localhost:8000/docs
+   # Posto A:   http://localhost:6001/docs
+   ```
 
 ## Rodar os experimentos
 

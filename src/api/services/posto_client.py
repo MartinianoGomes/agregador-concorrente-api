@@ -1,4 +1,4 @@
-"""HTTP client for posto services."""
+"""HTTP client for posto services (GET with query params)."""
 
 import asyncio
 import logging
@@ -13,15 +13,12 @@ from src.api.core.config import get_settings
 from src.api.core.logging import get_logger
 from src.api.schemas.consulta import PostoResultado
 from src.protocolo import (
-    COMBUSTIVEIS,
-    OP_CONSULTAR,
     STATUS_ERRO,
     STATUS_INDISPONIVEL,
     STATUS_NAO_ATENDIDA,
     STATUS_SUCESSO,
     STATUS_TIMEOUT,
     normalizar_cidade,
-    validar_requisicao_consulta,
 )
 
 log = get_logger(__name__)
@@ -36,7 +33,7 @@ class PostoConfig:
 
 
 class PostoClient:
-    """Async HTTP client for querying posto services."""
+    """Async HTTP client for querying posto services via GET /api/consulta."""
 
     def __init__(self, postos: list[PostoConfig] | None = None) -> None:
         settings = get_settings()
@@ -60,23 +57,32 @@ class PostoClient:
     async def _make_request(
         self, posto: PostoConfig, combustivel: str, cidade: str
     ) -> PostoResultado:
-        """Make HTTP request to a single posto."""
+        """Make HTTP GET request to a single posto with query params."""
         if not self._client:
             raise RuntimeError("PostoClient not initialized. Use async context manager.")
 
-        cidade_norm = normalizar_cidade(cidade)
-        payload = {
-            "operacao": OP_CONSULTAR,
+        # Valida combustível localmente antes de fazer a requisição
+        from src.protocolo import COMBUSTIVEIS
+        if combustivel not in COMBUSTIVEIS:
+            log.warning("Posto %s: combustível inválido %s", posto.nome, combustivel)
+            return PostoResultado(
+                posto=posto.nome,
+                preco=None,
+                status=STATUS_ERRO,
+                mensagem=f"combustível inválido: {combustivel}",
+            )
+
+        params = {
             "combustivel": combustivel,
             "cidade": cidade,
         }
 
         try:
             start = time.perf_counter()
-            response = await self._client.post(
+            response = await self._client.get(
                 f"{posto.url}/api/consulta",
-                json=payload,
-                headers={"Content-Type": "application/json", "Accept": "application/json"},
+                params=params,
+                headers={"Accept": "application/json"},
             )
             elapsed_ms = (time.perf_counter() - start) * 1000
 
