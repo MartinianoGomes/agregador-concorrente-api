@@ -1,0 +1,94 @@
+"""Schemas for consulta endpoints."""
+
+from typing import Literal, Optional
+from pydantic import BaseModel, Field
+
+
+class ConsultaRequest(BaseModel):
+    """Request model for fuel price consultation."""
+
+    combustivel: Literal[
+        "gasolina_comum",
+        "gasolina_aditivada",
+        "etanol",
+        "diesel_s10",
+    ] = Field(..., description="Tipo de combustível")
+    cidade: str = Field(..., min_length=1, description="Nome da cidade (Região Norte)")
+    estrategia: Literal["sequencial", "concorrente"] = Field(
+        default="concorrente", description="Estratégia de consulta aos postos"
+    )
+
+    class Config:
+        json_schema_extra = {
+            "example": {
+                "combustivel": "gasolina_comum",
+                "cidade": "Belém",
+                "estrategia": "concorrente",
+            }
+        }
+
+
+class PostoResultado(BaseModel):
+    """Individual posto response."""
+
+    posto: str = Field(..., description="Identificador do posto (A, B, C, D)")
+    preco: Optional[float] = Field(default=None, description="Preço do combustível")
+    status: Literal["sucesso", "nao_atendida", "indisponivel", "timeout", "erro"] = Field(
+        ..., description="Status da resposta do posto"
+    )
+    mensagem: Optional[str] = Field(default=None, description="Mensagem de erro, se houver")
+
+    class Config:
+        json_schema_extra = {
+            "example": {
+                "posto": "A",
+                "preco": 6.19,
+                "status": "sucesso",
+                "mensagem": None,
+            }
+        }
+
+
+class ConsultaResponse(BaseModel):
+    """Response model for combined consultation results."""
+
+    consulta: ConsultaRequest
+    resultados: list[PostoResultado] = Field(
+        default_factory=list, description="Postos com sucesso, ordenados por preço"
+    )
+    indisponiveis: list[PostoResultado] = Field(
+        default_factory=list, description="Postos sem resposta válida"
+    )
+    menor_preco: Optional[dict[str, str | float]] = Field(
+        default=None, description="Posto com menor preço (posto e preco)"
+    )
+    tempo_ms: float = Field(..., description="Tempo total da consulta em milissegundos")
+
+    class Config:
+        json_schema_extra = {
+            "example": {
+                "consulta": {
+                    "combustivel": "gasolina_comum",
+                    "cidade": "Belém",
+                    "estrategia": "concorrente",
+                },
+                "resultados": [
+                    {"posto": "B", "preco": 6.09, "status": "sucesso", "mensagem": None},
+                    {"posto": "A", "preco": 6.19, "status": "sucesso", "mensagem": None},
+                ],
+                "indisponiveis": [
+                    {"posto": "C", "preco": None, "status": "nao_atendida", "mensagem": None},
+                    {"posto": "D", "preco": None, "status": "timeout", "mensagem": None},
+                ],
+                "menor_preco": {"posto": "B", "preco": 6.09},
+                "tempo_ms": 612.5,
+            }
+        }
+
+
+class HealthResponse(BaseModel):
+    """Health check response."""
+
+    status: str = "ok"
+    service: str = "agregador-combustiveis-api"
+    version: str = "1.0.0"
