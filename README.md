@@ -23,20 +23,27 @@ Trabalho 1 da disciplina **Sistemas Distribuídos** (UNIFESSPA/FACSI), Prof. Gle
 
 ```
 .
-├── src/                    # Código-fonte da aplicação
-│   ├── protocolo.py        # Constantes e helpers do protocolo JSON
-│   ├── posto.py            # Servidor TCP de um posto (4 instâncias em portas 6001-6004)
-│   ├── agregador.py        # Servidor agregador (porta 5000)
-│   └── cliente.py          # Cliente CLI
+├── src/                          # Código-fonte da aplicação
+│   ├── api/                      # Backend FastAPI (novo)
+│   │   ├── core/                 # Configuração, logging
+│   │   ├── schemas/              # Pydantic models (request/response)
+│   │   ├── routes/               # Endpoints da API
+│   │   ├── services/             # Lógica de negócio
+│   │   ├── dependencies.py       # Injeção de dependência FastAPI
+│   │   └── main.py               # Factory da aplicação + entry point
+│   ├── protocolo.py              # Constantes e helpers do protocolo JSON
+│   ├── posto.py                  # Servidor TCP de um posto (4 instâncias em portas 6001-6004)
+│   ├── agregador.py              # Servidor agregador TCP (porta 5000)
+│   └── cliente.py                # Cliente CLI TCP
 ├── scripts/
-│   ├── preparar_csvs.py    # Baixa o CSV da ANP e gera 4 recortes por rede
-│   ├── run_all.sh          # Sobe postos + agregador em uma só execução (Linux/Mac)
-│   └── run_all.bat         # Idem para Windows
-├── data/                   # CSVs da ANP (gitignored, exceto .gitkeep e README)
-├── experimentos/           # Scripts dos 5 experimentos obrigatórios
-├── resultados/             # Saída bruta dos experimentos (gitignored)
-├── tests/                  # Testes básicos (pytest)
-└── docs/                   # Links e materiais auxiliares
+│   ├── preparar_csvs.py          # Baixa o CSV da ANP e gera 4 recortes por rede
+│   ├── run_all.sh                # Sobe postos + agregador em uma só execução (Linux/Mac)
+│   └── run_all.bat               # Idem para Windows
+├── data/                         # CSVs da ANP (gitignored, exceto .gitkeep e README)
+├── experimentos/                 # Scripts dos 5 experimentos obrigatórios
+├── resultados/                   # Saída bruta dos experimentos (gitignored)
+├── tests/                        # Testes básicos (pytest)
+└── docs/                         # Links e materiais auxiliares
 ```
 
 ## Requisitos
@@ -70,6 +77,8 @@ O script gera `data/anp_posto_a.csv`, `data/anp_posto_b.csv`, `data/anp_posto_c.
 
 ## Rodar a aplicação
 
+### Modo TCP (Legado - compatibilidade)
+
 **Linux/macOS** — em um terminal:
 
 ```bash
@@ -89,6 +98,49 @@ Os scripts sobem os 4 postos (portas 6001–6004) e o agregador (porta 5000) em 
 ```bash
 python -m src.cliente --host localhost --porta 5000
 ```
+
+### Modo FastAPI (Novo - REST API)
+
+1. **Configure as variáveis de ambiente** (opcional - usa padrões se omitido):
+   ```bash
+   cp .env.example .env
+   # Edite .env se necessário
+   ```
+
+2. **Inicie os postos HTTP** (cada um em um terminal separado, ou adapte run_all.sh):
+   ```bash
+   # Posto A
+   python -m src.api.services.posto_http --nome A --porta 6001 --anp data/anp_posto_a.csv
+   # Posto B
+   python -m src.api.services.posto_http --nome B --porta 6002 --anp data/anp_posto_b.csv
+   # Posto C
+   python -m src.api.services.posto_http --nome C --porta 6003 --anp data/anp_posto_c.csv
+   # Posto D
+   python -m src.api.services.posto_http --nome D --porta 6004 --anp data/anp_posto_d.csv
+   ```
+
+3. **Inicie o backend FastAPI** (em outro terminal):
+   ```bash
+   python -m src.api.main
+   # Ou com uvicorn diretamente:
+   uvicorn src.api.main:app --reload --port 8000
+   ```
+
+4. **Teste a API**:
+   ```bash
+   # Health check
+   curl http://localhost:8000/health
+
+   # Consulta de preços
+   curl -X POST http://localhost:8000/api/consultas/combinar \
+     -H "Content-Type: application/json" \
+     -d '{"combustivel": "gasolina_comum", "cidade": "Belém", "estrategia": "concorrente"}'
+
+   # Documentação interativa
+   # Abra http://localhost:8000/docs no navegador
+   ```
+
+> **Nota:** Os servidores HTTP dos postos (`posto_http`) serão implementados na issue #8. Por enquanto, a API FastAPI roda mas os postos precisam estar disponíveis via HTTP nas portas 6001-6004.
 
 ## Rodar os experimentos
 
