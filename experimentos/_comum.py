@@ -222,12 +222,20 @@ def tabela(cabecalho: list[str], linhas: list[list[Any]]) -> str:
     return "\n".join([fmt(cabecalho), sep, *[fmt(l) for l in cols[1:]]])
 
 
-def salvar_json(nome: str, dados: dict[str, Any]) -> Path:
-    RESULTADOS.mkdir(exist_ok=True)
-    caminho = RESULTADOS / f"{nome}.json"
+def _relativo(caminho: Path) -> Path:
+    try:
+        return caminho.relative_to(RAIZ)
+    except ValueError:
+        return caminho
+
+
+def salvar_json(nome: str, dados: dict[str, Any], pasta: Path | None = None) -> Path:
+    pasta = pasta or RESULTADOS
+    pasta.mkdir(parents=True, exist_ok=True)
+    caminho = pasta / f"{nome}.json"
     dados = {"experimento": nome, "timestamp": int(time.time()), **dados}
     caminho.write_text(json.dumps(dados, indent=2, ensure_ascii=False), encoding="utf-8")
-    print(f"→ dados: {caminho.relative_to(RAIZ)}")
+    print(f"→ dados: {_relativo(caminho)}")
     return caminho
 
 
@@ -264,11 +272,12 @@ def pyplot():
     return plt
 
 
-def salvar_fig(fig: Any, nome: str) -> Path:
-    RESULTADOS.mkdir(exist_ok=True)
-    caminho = RESULTADOS / f"{nome}.png"
+def salvar_fig(fig: Any, nome: str, pasta: Path | None = None) -> Path:
+    pasta = pasta or RESULTADOS
+    pasta.mkdir(parents=True, exist_ok=True)
+    caminho = pasta / f"{nome}.png"
     fig.tight_layout()
     fig.savefig(caminho)
     pyplot().close(fig)
-    print(f"→ gráfico: {caminho.relative_to(RAIZ)}")
+    print(f"→ gráfico: {_relativo(caminho)}")
     return caminho

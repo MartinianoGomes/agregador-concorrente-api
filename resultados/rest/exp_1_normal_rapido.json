@@ -1,0 +1,175 @@
+{
+  "experimento": "exp_1_normal_rapido",
+  "timestamp": 1797268792,
+  "config": {
+    "timeout_posto_s": 5.0,
+    "retry_tentativas": 3,
+    "retry_espera_s": 0.2,
+    "cb_limite_falhas": 3,
+    "cb_espera_s": 10.0
+  },
+  "cidade": "Belém",
+  "combustivel": "gasolina_comum",
+  "rodadas": 3,
+  "rapido": true,
+  "brutos": {
+    "sequencial": [
+      {
+        "tempo_ms": 38.7,
+        "por_posto": {
+          "A": 6.3,
+          "B": 8.6,
+          "C": 8.9,
+          "D": 7.1
+        },
+        "resultados": 4,
+        "indisponiveis": 0
+      },
+      {
+        "tempo_ms": 35.2,
+        "por_posto": {
+          "A": 6.9,
+          "B": 8.3,
+          "C": 6.2,
+          "D": 7.8
+        },
+        "resultados": 4,
+        "indisponiveis": 0
+      },
+      {
+        "tempo_ms": 70.1,
+        "por_posto": {
+          "A": 7.5,
+          "B": 6.5,
+          "C": 18.1,
+          "D": 21.5
+        },
+        "resultados": 4,
+        "indisponiveis": 0
+      }
+    ],
+    "concorrente": [
+      {
+        "tempo_ms": 43.2,
+        "por_posto": {
+          "A": 30.8,
+          "B": 26.0,
+          "C": 26.4,
+          "D": 28.6
+        },
+        "resultados": 4,
+        "indisponiveis": 0
+      },
+      {
+        "tempo_ms": 30.2,
+        "por_posto": {
+          "A": 15.0,
+          "B": 18.8,
+          "C": 20.8,
+          "D": 21.2
+        },
+        "resultados": 4,
+        "indisponiveis": 0
+      },
+      {
+        "tempo_ms": 31.2,
+        "por_posto": {
+          "A": 14.2,
+          "B": 17.5,
+          "C": 21.0,
+          "D": 23.0
+        },
+        "resultados": 4,
+        "indisponiveis": 0
+      }
+    ]
+  },
+  "estatisticas_total": {
+    "sequencial": {
+      "n": 3,
+      "media": 48.0,
+      "desvio": 19.22,
+      "min": 35.2,
+      "max": 70.1,
+      "p95": 70.1
+    },
+    "concorrente": {
+      "n": 3,
+      "media": 34.87,
+      "desvio": 7.23,
+      "min": 30.2,
+      "max": 43.2,
+      "p95": 43.2
+    }
+  },
+  "estatisticas_por_posto": {
+    "sequencial": {
+      "A": {
+        "n": 3,
+        "media": 6.9,
+        "desvio": 0.6,
+        "min": 6.3,
+        "max": 7.5,
+        "p95": 7.5
+      },
+      "B": {
+        "n": 3,
+        "media": 7.8,
+        "desvio": 1.14,
+        "min": 6.5,
+        "max": 8.6,
+        "p95": 8.6
+      },
+      "C": {
+        "n": 3,
+        "media": 11.07,
+        "desvio": 6.24,
+        "min": 6.2,
+        "max": 18.1,
+        "p95": 18.1
+      },
+      "D": {
+        "n": 3,
+        "media": 12.13,
+        "desvio": 8.12,
+        "min": 7.1,
+        "max": 21.5,
+        "p95": 21.5
+      }
+    },
+    "concorrente": {
+      "A": {
+        "n": 3,
+        "media": 20.0,
+        "desvio": 9.36,
+        "min": 14.2,
+        "max": 30.8,
+        "p95": 30.8
+      },
+      "B": {
+        "n": 3,
+        "media": 20.77,
+        "desvio": 4.58,
+        "min": 17.5,
+        "max": 26.0,
+        "p95": 26.0
+      },
+      "C": {
+        "n": 3,
+        "media": 22.73,
+        "desvio": 3.18,
+        "min": 20.8,
+        "max": 26.4,
+        "p95": 26.4
+      },
+      "D": {
+        "n": 3,
+        "media": 24.27,
+        "desvio": 3.86,
+        "min": 21.2,
+        "max": 28.6,
+        "p95": 28.6
+      }
+    }
+  }
+}

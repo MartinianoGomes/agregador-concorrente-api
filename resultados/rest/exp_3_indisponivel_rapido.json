@@ -1,0 +1,311 @@
+{
+  "experimento": "exp_3_indisponivel_rapido",
+  "timestamp": 1797268918,
+  "config": {
+    "timeout_posto_s": 5.0,
+    "retry_tentativas": 3,
+    "retry_espera_s": 0.2,
+    "cb_limite_falhas": 3,
+    "cb_espera_s": 10.0
+  },
+  "cidade": "Belém",
+  "combustivel": "gasolina_comum",
+  "rapido": true,
+  "resultados": [
+    {
+      "cenario": "A_indisponivel_antes",
+      "estrategia": "sequencial",
+      "tempo_ms": 672.0,
+      "por_posto": {
+        "A": 15.6,
+        "B": 11.2,
+        "C": 11.1,
+        "D": 23.6
+      },
+      "indisponiveis": [
+        "D: Posto indisponível (simulado)"
+      ],
+      "checks": {
+        "http_200": true,
+        "tres_postos_ok": true,
+        "parcial": true,
+        "falha_registrada": true
+      },
+      "veredito": "PASS",
+      "eventos_D": [
+        {
+          "ts": "2026-12-14T17:21:21.988206+00:00",
+          "tipo": "tentativa",
+          "posto": "D",
+          "tentativa": 1,
+          "de": 3,
+          "resultado": "indisponivel",
+          "tempo_ms": 8.5,
+          "timeout": false,
+          "erro": "Posto indisponível (simulado)",
+          "cidade": "Belém",
+          "combustivel": "gasolina_comum"
+        },
+        {
+          "ts": "2026-12-14T17:21:22.190219+00:00",
+          "tipo": "tentativa",
+          "posto": "D",
+          "tentativa": 2,
+          "de": 3,
+          "resultado": "indisponivel",
+          "tempo_ms": 7.4,
+          "timeout": false,
+          "erro": "Posto indisponível (simulado)",
+          "cidade": "Belém",
+          "combustivel": "gasolina_comum"
+        },
+        {
+          "ts": "2026-12-14T17:21:22.582328+00:00",
+          "tipo": "tentativa",
+          "posto": "D",
+          "tentativa": 3,
+          "de": 3,
+          "resultado": "indisponivel",
+          "tempo_ms": 7.7,
+          "timeout": false,
+          "erro": "Posto indisponível (simulado)",
+          "cidade": "Belém",
+          "combustivel": "gasolina_comum"
+        }
+      ]
+    },
+    {
+      "cenario": "A_indisponivel_antes",
+      "estrategia": "concorrente",
+      "tempo_ms": 641.0,
+      "por_posto": {
+        "A": 12.7,
+        "B": 16.5,
+        "C": 19.2,
+        "D": 35.7
+      },
+      "indisponiveis": [
+        "D: Posto indisponível (simulado)"
+      ],
+      "checks": {
+        "http_200": true,
+        "tres_postos_ok": true,
+        "parcial": true,
+        "falha_registrada": true
+      },
+      "veredito": "PASS",
+      "eventos_D": [
+        {
+          "ts": "2026-12-14T17:21:23.234599+00:00",
+          "tipo": "tentativa",
+          "posto": "D",
+          "tentativa": 1,
+          "de": 3,
+          "resultado": "indisponivel",
+          "tempo_ms": 20.3,
+          "timeout": false,
+          "erro": "Posto indisponível (simulado)",
+          "cidade": "Belém",
+          "combustivel": "gasolina_comum"
+        },
+        {
+          "ts": "2026-12-14T17:21:23.439896+00:00",
+          "tipo": "tentativa",
+          "posto": "D",
+          "tentativa": 2,
+          "de": 3,
+          "resultado": "indisponivel",
+          "tempo_ms": 8.3,
+          "timeout": false,
+          "erro": "Posto indisponível (simulado)",
+          "cidade": "Belém",
+          "combustivel": "gasolina_comum"
+        },
+        {
+          "ts": "2026-12-14T17:21:23.841667+00:00",
+          "tipo": "tentativa",
+          "posto": "D",
+          "tentativa": 3,
+          "de": 3,
+          "resultado": "indisponivel",
+          "tempo_ms": 7.1,
+          "timeout": false,
+          "erro": "Posto indisponível (simulado)",
+          "cidade": "Belém",
+          "combustivel": "gasolina_comum"
+        }
+      ]
+    },
+    {
+      "cenario": "B_morto_durante",
+      "estrategia": "sequencial",
+      "tempo_ms": 11359.0,
+      "por_posto": {
+        "A": 1506.9,
+        "B": 1508.9,
+        "C": 1523.8,
+        "D": 6158.3
+      },
+      "indisponiveis": [
+        "D: Connection refused"
+      ],
+      "checks": {
+        "http_200": true,
+        "tres_postos_ok": true,
+        "parcial": true,
+        "falha_registrada": true
+      },
+      "veredito": "PASS",
+      "eventos_D": [
+        {
+          "ts": "2026-12-14T17:21:31.101901+00:00",
+          "tipo": "tentativa",
+          "posto": "D",
+          "tentativa": 1,
+          "de": 3,
+          "resultado": "indisponivel",
+          "tempo_ms": 2069.3,
+          "timeout": false,
+          "erro": "Connection refused",
+          "cidade": "Belém",
+          "combustivel": "gasolina_comum"
+        },
+        {
+          "ts": "2026-12-14T17:21:33.345789+00:00",
+          "tipo": "tentativa",
+          "posto": "D",
+          "tentativa": 2,
+          "de": 3,
+          "resultado": "indisponivel",
+          "tempo_ms": 2030.3,
+          "timeout": false,
+          "erro": "Connection refused",
+          "cidade": "Belém",
+          "combustivel": "gasolina_comum"
+        },
+        {
+          "ts": "2026-12-14T17:21:35.806211+00:00",
+          "tipo": "tentativa",
+          "posto": "D",
+          "tentativa": 3,
+          "de": 3,
+          "resultado": "indisponivel",
+          "tempo_ms": 2058.7,
+          "timeout": false,
+          "erro": "Connection refused",
+          "cidade": "Belém",
+          "combustivel": "gasolina_comum"
+        }
+      ]
+    },
+    {
+      "cenario": "B_morto_durante",
+      "estrategia": "concorrente",
+      "tempo_ms": 1578.0,
+      "por_posto": {
+        "A": 1545.2,
+        "B": 1537.9,
+        "C": 1528.1,
+        "D": 498.4
+      },
+      "indisponiveis": [
+        "D: "
+      ],
+      "checks": {
+        "http_200": true,
+        "tres_postos_ok": true,
+        "parcial": true,
+        "falha_registrada": true
+      },
+      "veredito": "PASS",
+      "eventos_D": [
+        {
+          "ts": "2026-12-14T17:21:41.793264+00:00",
+          "tipo": "tentativa",
+          "posto": "D",
+          "tentativa": 1,
+          "de": 3,
+          "resultado": "erro",
+          "tempo_ms": 498.4,
+          "timeout": false,
+          "erro": "",
+          "cidade": "Belém",
+          "combustivel": "gasolina_comum"
+        }
+      ]
+    },
+    {
+      "cenario": "C_pendurado",
+      "estrategia": "sequencial",
+      "tempo_ms": 5047.0,
+      "por_posto": {
+        "A": 7.9,
+        "B": 6.9,
+        "C": 7.7,
+        "D": 5010.8
+      },
+      "indisponiveis": [
+        "D: Timeout"
+      ],
+      "checks": {
+        "http_200": true,
+        "tres_postos_ok": true,
+        "parcial": true,
+        "falha_registrada": true
+      },
+      "veredito": "PASS",
+      "eventos_D": [
+        {
+          "ts": "2026-12-14T17:21:50.505817+00:00",
+          "tipo": "tentativa",
+          "posto": "D",
+          "tentativa": 1,
+          "de": 3,
+          "resultado": "timeout",
+          "tempo_ms": 5010.8,
+          "timeout": true,
+          "erro": "Timeout",
+          "cidade": "Belém",
+          "combustivel": "gasolina_comum"
+        }
+      ]
+    },
+    {
+      "cenario": "C_pendurado",
+      "estrategia": "concorrente",
+      "tempo_ms": 5047.0,
+      "por_posto": {
+        "A": 13.6,
+        "B": 17.0,
+        "C": 18.4,
+        "D": 5014.3
+      },
+      "indisponiveis": [
+        "D: Timeout"
+      ],
+      "checks": {
+        "http_200": true,
+        "tres_postos_ok": true,
+        "parcial": true,
+        "falha_registrada": true
+      },
+      "veredito": "PASS",
+      "eventos_D": [
+        {
+          "ts": "2026-12-14T17:21:56.139013+00:00",
+          "tipo": "tentativa",
+          "posto": "D",
+          "tentativa": 1,
+          "de": 3,
+          "resultado": "timeout",
+          "tempo_ms": 5014.3,
+          "timeout": true,
+          "erro": "Timeout",
+          "cidade": "Belém",
+          "combustivel": "gasolina_comum"
+        }
+      ]
+    }
+  ],
+  "veredito_geral": "PASS"
+}
