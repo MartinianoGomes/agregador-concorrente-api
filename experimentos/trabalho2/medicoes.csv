@@ -1,0 +1,7 @@
+experimento,cenario,tempo_ms,servicos_sucesso
+normal,sem_atraso,8.7,4
+latencia,atraso_500ms_teste_1,518.9,4
+latencia,atraso_500ms_teste_2,508.1,4
+latencia,atraso_500ms_teste_3,508.4,4
+recuperacao,posto_d_recuperado,18.8,4
+clientes_simultaneos,20_consultas,168.2,20
