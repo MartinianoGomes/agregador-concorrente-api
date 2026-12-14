@@ -79,6 +79,12 @@ class PostoResultado(BaseModel):
 class ConsultaResponse(BaseModel):
     """Response model for combined consultation results."""
 
+    consulta_id: Optional[str] = Field(
+        default=None, description="Identificador da consulta guardada (uuid hex)"
+    )
+    criada_em: Optional[str] = Field(
+        default=None, description="Momento da consulta, ISO 8601 em UTC"
+    )
     consulta: ConsultaRequest
     resultados: list[PostoResultado] = Field(
         default_factory=list, description="Postos com sucesso, ordenados por preço"
@@ -112,6 +118,30 @@ class ConsultaResponse(BaseModel):
             }
         }
     )
+
+
+class PivotPostoResponse(BaseModel):
+    """Uma consulta guardada, reorganizada por posto (todos os postos, com ou sem preço)."""
+
+    consulta_id: str
+    consulta: ConsultaRequest
+    por_posto: dict[str, PostoResultado] = Field(
+        default_factory=dict, description="Resultado de cada posto, chaves em ordem alfabética"
+    )
+    menor_preco: Optional[dict[str, str | float]] = Field(
+        default=None, description="Posto com menor preço (posto e preco)"
+    )
+    criada_em: Optional[str] = None
+
+
+class IndiceItem(BaseModel):
+    """Resumo de uma consulta guardada, para o índice (cidade, combustível)."""
+
+    consulta_id: str
+    estrategia: str
+    menor_preco: Optional[dict[str, str | float]] = None
+    tempo_ms: float
+    criada_em: Optional[str] = None
 
 
 class HealthResponse(BaseModel):

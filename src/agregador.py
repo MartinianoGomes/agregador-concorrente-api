@@ -100,17 +100,8 @@ def consultar_concorrente(
 
 
 # ---------- Consolidação ----------
-def consolidar(respostas_brutas: list[dict]) -> tuple[list[dict], list[dict], dict | None]:
-    """Separa sucesso (ranking) de indisponíveis e identifica o menor preço."""
-    sucessos = [r for r in respostas_brutas if r.get("status") == p.STATUS_SUCESSO]
-    indisponiveis = [r for r in respostas_brutas if r.get("status") != p.STATUS_SUCESSO]
-    sucessos.sort(key=lambda r: r["preco"])
-    menor = (
-        {"posto": sucessos[0]["posto"], "preco": sucessos[0]["preco"]}
-        if sucessos
-        else None
-    )
-    return sucessos, indisponiveis, menor
+# Implementação única em `src.protocolo`, compartilhada com a API REST.
+consolidar = p.consolidar
 
 
 # ---------- Handler de cliente ----------

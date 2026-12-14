@@ -7,12 +7,9 @@ from typing import Any
 from src.api.core.config import get_settings
 from src.api.core.logging import get_logger
 from src.api.schemas.consulta import ConsultaRequest, ConsultaResponse, PostoResultado
+from src.api.services.consulta_store import ConsultaStore
 from src.api.services.posto_client import PostoClient
-from src.protocolo import (
-    STATUS_SUCESSO,
-    ESTRATEGIA_SEQUENCIAL,
-    ESTRATEGIA_CONCORRENTE,
-)
+from src.protocolo import ESTRATEGIA_CONCORRENTE, consolidar
 
 log = get_logger(__name__)
 
@@ -20,23 +17,23 @@ log = get_logger(__name__)
 class AgregadorService:
     """Service for coordinating fuel price consultations across postos."""
 
-    def __init__(self, posto_client: PostoClient) -> None:
+    def __init__(self, posto_client: PostoClient, store: ConsultaStore) -> None:
         self.posto_client = posto_client
+        self.store = store
         self.settings = get_settings()
 
     def _consolidar(
         self, respostas_brutas: list[PostoResultado]
     ) -> tuple[list[PostoResultado], list[PostoResultado], dict[str, str | float] | None]:
         """Separa sucesso (ranking) de indisponíveis e identifica o menor preço."""
-        sucessos = [r for r in respostas_brutas if r.status == STATUS_SUCESSO]
-        indisponiveis = [r for r in respostas_brutas if r.status != STATUS_SUCESSO]
-        sucessos.sort(key=lambda r: r.preco if r.preco is not None else float("inf"))
-        menor = (
-            {"posto": sucessos[0].posto, "preco": sucessos[0].preco}
-            if sucessos
-            else None
+        sucessos, indisponiveis, menor = consolidar(
+            [r.model_dump() for r in respostas_brutas]
         )
-        return sucessos, indisponiveis, menor
+        return (
+            [PostoResultado(**d) for d in sucessos],
+            [PostoResultado(**d) for d in indisponiveis],
+            menor,
+        )
 
     async def executar_consulta(self, request: ConsultaRequest) -> ConsultaResponse:
         """Execute a fuel price consultation across all postos."""
@@ -61,15 +58,17 @@ class AgregadorService:
             len(sucessos),
         )
 
-        return ConsultaResponse(
+        resposta = ConsultaResponse(
             consulta=request,
             resultados=sucessos,
             indisponiveis=indisponiveis,
             menor_preco=menor,
             tempo_ms=tempo_ms,
         )
+        # Só chega aqui se a consulta e a consolidação deram certo.
+        return self.store.salvar(resposta)
 
 
-def get_agregador_service(posto_client: PostoClient) -> AgregadorService:
+def get_agregador_service(posto_client: PostoClient, store: ConsultaStore) -> AgregadorService:
     """Factory function for dependency injection."""
-    return AgregadorService(posto_client)
+    return AgregadorService(posto_client, store)

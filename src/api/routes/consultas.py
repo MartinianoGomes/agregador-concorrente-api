@@ -1,10 +1,18 @@
 """Consulta routes for fuel price queries."""
 
+from typing import Literal
+
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 
-from src.api.schemas.consulta import ConsultaRequest, ConsultaResponse
-from src.api.dependencies import get_agregador_service_dep
+from src.api.schemas.consulta import (
+    ConsultaRequest,
+    ConsultaResponse,
+    IndiceItem,
+    PivotPostoResponse,
+)
+from src.api.dependencies import get_agregador_service_dep, get_consulta_store
 from src.api.services.agregador_service import AgregadorService
+from src.api.services.consulta_store import ConsultaStore
 from src.protocolo import (
     COMBUSTIVEIS,
     ESTRATEGIAS,
@@ -13,6 +21,71 @@ from src.protocolo import (
 )
 
 router = APIRouter(prefix="/api/consultas", tags=["consultas"])
+
+
+@router.get(
+    "/indice",
+    response_model=list[IndiceItem],
+    summary="Listar consultas guardadas por cidade e combustível",
+    description=(
+        "Índice em memória das consultas já feitas, da mais recente para a mais antiga. "
+        "A cidade é comparada sem acento e sem diferença de caixa."
+    ),
+)
+async def listar_indice(
+    cidade: str = Query(..., min_length=1, description="Nome da cidade"),
+    combustivel: str = Query(..., description="Tipo de combustível"),
+    store: ConsultaStore = Depends(get_consulta_store),
+) -> list[IndiceItem]:
+    """Lista as consultas guardadas para a chave (cidade normalizada, combustível)."""
+    if combustivel not in COMBUSTIVEIS:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=f"combustível inválido: {combustivel!r}",
+        )
+    return [
+        IndiceItem(
+            consulta_id=r.consulta_id,
+            estrategia=r.consulta.estrategia,
+            menor_preco=r.menor_preco,
+            tempo_ms=r.tempo_ms,
+            criada_em=r.criada_em,
+        )
+        for r in store.listar(cidade, combustivel)
+    ]
+
+
+@router.get(
+    "/{consulta_id}/resultados",
+    response_model=ConsultaResponse | PivotPostoResponse,
+    summary="Reler o resultado de uma consulta guardada",
+    description=(
+        "Devolve a consulta pelo id. Com `?pivot=posto`, devolve o resultado "
+        "reorganizado por posto. 404 se o id não existe ou já foi descartado."
+    ),
+)
+async def obter_resultados(
+    consulta_id: str,
+    pivot: Literal["posto"] | None = Query(default=None, description="Reorganiza por posto"),
+    store: ConsultaStore = Depends(get_consulta_store),
+) -> ConsultaResponse | PivotPostoResponse:
+    """Lê uma consulta guardada, opcionalmente pivotada por posto."""
+    resp = store.obter(consulta_id)
+    if resp is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"consulta não encontrada: {consulta_id!r}",
+        )
+    if pivot is None:
+        return resp
+    todos = sorted([*resp.resultados, *resp.indisponiveis], key=lambda r: r.posto)
+    return PivotPostoResponse(
+        consulta_id=resp.consulta_id,
+        consulta=resp.consulta,
+        por_posto={r.posto: r for r in todos},
+        menor_preco=resp.menor_preco,
+        criada_em=resp.criada_em,
+    )
 
 
 @router.get(

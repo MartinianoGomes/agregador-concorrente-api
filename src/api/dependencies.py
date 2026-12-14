@@ -5,7 +5,9 @@ from typing import AsyncGenerator
 
 from fastapi import Depends
 
+from src.api.core.config import get_settings
 from src.api.services.agregador_service import AgregadorService, get_agregador_service
+from src.api.services.consulta_store import ConsultaStore
 from src.api.services.posto_client import PostoClient, criar_posto_client
 
 
@@ -42,6 +44,20 @@ async def lifespan(app) -> AsyncGenerator[None, None]:
         _posto_client = None
 
 
-def get_agregador_service_dep(posto_client: PostoClient = Depends(get_posto_client)) -> AgregadorService:
-    """Dependency that provides AgregadorService with PostoClient."""
-    return get_agregador_service(posto_client)
+_consulta_store: ConsultaStore | None = None
+
+
+def get_consulta_store() -> ConsultaStore:
+    """Dependency that provides the single in-memory ConsultaStore."""
+    global _consulta_store
+    if _consulta_store is None:
+        _consulta_store = ConsultaStore(max_itens=get_settings().consultas_max)
+    return _consulta_store
+
+
+def get_agregador_service_dep(
+    posto_client: PostoClient = Depends(get_posto_client),
+    store: ConsultaStore = Depends(get_consulta_store),
+) -> AgregadorService:
+    """Dependency that provides AgregadorService with PostoClient and ConsultaStore."""
+    return get_agregador_service(posto_client, store)
