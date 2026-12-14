@@ -1,10 +1,9 @@
-"""HTTP client for posto services (GET with query params)."""
+"""HTTP client for posto services (GET with query params), com retry e circuit breaker."""
 
 import asyncio
-import logging
 import time
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Awaitable, Callable
 
 import httpx
 from pydantic import ValidationError
@@ -12,13 +11,13 @@ from pydantic import ValidationError
 from src.api.core.config import get_settings
 from src.api.core.logging import get_logger
 from src.api.schemas.consulta import PostoResultado
+from src.api.services.resiliencia import CircuitBreaker, ResilienciaConfig, esperas_retry
 from src.protocolo import (
+    COMBUSTIVEIS,
     STATUS_ERRO,
     STATUS_INDISPONIVEL,
-    STATUS_NAO_ATENDIDA,
     STATUS_SUCESSO,
     STATUS_TIMEOUT,
-    normalizar_cidade,
 )
 
 log = get_logger(__name__)
@@ -32,10 +31,27 @@ class PostoConfig:
     url: str
 
 
+@dataclass
+class _Tentativa:
+    """Resultado de uma tentativa, já classificado para retry e circuit breaker."""
+
+    resultado: PostoResultado
+    falha: bool  # o posto está com problema (conta para o circuit breaker)
+    repetir: bool  # vale a pena tentar de novo
+    tempo_ms: float = 0.0
+
+
 class PostoClient:
     """Async HTTP client for querying posto services via GET /api/consulta."""
 
-    def __init__(self, postos: list[PostoConfig] | None = None) -> None:
+    def __init__(
+        self,
+        postos: list[PostoConfig] | None = None,
+        config: ResilienciaConfig | None = None,
+        transport: httpx.AsyncBaseTransport | None = None,
+        relogio: Callable[[], float] = time.monotonic,
+        dormir: Callable[[float], Awaitable[None]] = asyncio.sleep,
+    ) -> None:
         settings = get_settings()
         self.postos = postos or [
             PostoConfig(nome="A", url=settings.posto_a_url),
@@ -44,86 +60,174 @@ class PostoClient:
             PostoConfig(nome="D", url=settings.posto_d_url),
         ]
         self.timeout = settings.timeout_posto_s
+        self.config = config or ResilienciaConfig.from_settings(settings)
+        self._transport = transport
+        self._relogio = relogio
+        self._dormir = dormir
         self._client: httpx.AsyncClient | None = None
+        self.breakers: dict[str, CircuitBreaker] = {
+            p.nome: CircuitBreaker(
+                p.nome,
+                self.config.cb_limite_falhas,
+                self.config.cb_espera_s,
+                relogio=relogio,
+            )
+            for p in self.postos
+        }
+
+    def estados(self) -> list[dict[str, Any]]:
+        """Estado do circuito de cada posto, na ordem dos postos."""
+        return [{"posto": p.nome, **self.breakers[p.nome].snapshot()} for p in self.postos]
 
     async def __aenter__(self) -> "PostoClient":
-        self._client = httpx.AsyncClient(timeout=self.timeout)
+        self._client = httpx.AsyncClient(timeout=self.timeout, transport=self._transport)
         return self
 
     async def __aexit__(self, *args: Any) -> None:
         if self._client:
             await self._client.aclose()
 
-    async def _make_request(
+    async def _tentar_uma_vez(
         self, posto: PostoConfig, combustivel: str, cidade: str
-    ) -> PostoResultado:
-        """Make HTTP GET request to a single posto with query params."""
+    ) -> _Tentativa:
+        """Uma requisição GET a um posto, classificada para retry e circuit breaker."""
         if not self._client:
             raise RuntimeError("PostoClient not initialized. Use async context manager.")
 
         # Valida combustível localmente antes de fazer a requisição
-        from src.protocolo import COMBUSTIVEIS
         if combustivel not in COMBUSTIVEIS:
             log.warning("Posto %s: combustível inválido %s", posto.nome, combustivel)
-            return PostoResultado(
-                posto=posto.nome,
-                preco=None,
-                status=STATUS_ERRO,
-                mensagem=f"combustível inválido: {combustivel}",
+            return _Tentativa(
+                PostoResultado(
+                    posto=posto.nome,
+                    preco=None,
+                    status=STATUS_ERRO,
+                    mensagem=f"combustível inválido: {combustivel}",
+                ),
+                falha=False,
+                repetir=False,
             )
 
-        params = {
-            "combustivel": combustivel,
-            "cidade": cidade,
-        }
+        params = {"combustivel": combustivel, "cidade": cidade}
+        inicio = time.perf_counter()
+
+        def ms() -> float:
+            return (time.perf_counter() - inicio) * 1000
 
         try:
-            start = time.perf_counter()
             response = await self._client.get(
                 f"{posto.url}/api/consulta",
                 params=params,
                 headers={"Accept": "application/json"},
             )
-            elapsed_ms = (time.perf_counter() - start) * 1000
-
             if response.is_success:
-                data = response.json()
-                return self._parse_response(posto.nome, data)
-            else:
-                log.warning(
-                    "Posto %s returned HTTP %d: %s",
-                    posto.nome,
-                    response.status_code,
-                    response.text,
-                )
-                return PostoResultado(
+                resultado = self._parse_response(posto.nome, response.json())
+                indisponivel = resultado.status == STATUS_INDISPONIVEL
+                return _Tentativa(resultado, indisponivel, indisponivel, ms())
+
+            log.warning(
+                "Posto %s returned HTTP %d: %s",
+                posto.nome,
+                response.status_code,
+                response.text,
+            )
+            servidor = response.status_code >= 500
+            return _Tentativa(
+                PostoResultado(
                     posto=posto.nome,
                     preco=None,
                     status=STATUS_ERRO,
                     mensagem=f"HTTP {response.status_code}",
-                )
-
+                ),
+                falha=servidor,
+                repetir=servidor,
+                tempo_ms=ms(),
+            )
         except httpx.TimeoutException:
             log.warning("Posto %s timeout after %.1fs", posto.nome, self.timeout)
-            return PostoResultado(
-                posto=posto.nome, preco=None, status=STATUS_TIMEOUT, mensagem="Timeout"
+            return _Tentativa(
+                PostoResultado(
+                    posto=posto.nome, preco=None, status=STATUS_TIMEOUT, mensagem="Timeout"
+                ),
+                falha=True,
+                repetir=False,  # o timeout já gastou o tempo máximo de espera
+                tempo_ms=ms(),
             )
         except httpx.ConnectError as e:
             log.warning("Posto %s connection error: %s", posto.nome, e)
+            return _Tentativa(
+                PostoResultado(
+                    posto=posto.nome,
+                    preco=None,
+                    status=STATUS_INDISPONIVEL,
+                    mensagem="Connection refused",
+                ),
+                falha=True,
+                repetir=True,
+                tempo_ms=ms(),
+            )
+        except (httpx.HTTPError, ValidationError, ValueError) as e:
+            log.warning("Posto %s request error: %s", posto.nome, e)
+            return _Tentativa(
+                PostoResultado(
+                    posto=posto.nome, preco=None, status=STATUS_ERRO, mensagem=str(e)
+                ),
+                falha=True,
+                repetir=False,
+                tempo_ms=ms(),
+            )
+
+    async def _make_request(
+        self, posto: PostoConfig, combustivel: str, cidade: str
+    ) -> PostoResultado:
+        """Consulta um posto: circuit breaker, retry para falhas rápidas e isolamento de erros.
+
+        Nunca levanta por causa do posto: qualquer falha vira um `PostoResultado`.
+        """
+        if not self._client:
+            raise RuntimeError("PostoClient not initialized. Use async context manager.")
+
+        breaker = self.breakers[posto.nome]
+        if not breaker.permitir():
+            log.warning("Posto %s: circuito aberto, consulta recusada sem requisição", posto.nome)
             return PostoResultado(
                 posto=posto.nome,
                 preco=None,
                 status=STATUS_INDISPONIVEL,
-                mensagem="Connection refused",
+                mensagem="circuito aberto",
             )
-        except (httpx.HTTPError, ValidationError, ValueError) as e:
-            log.warning("Posto %s request error: %s", posto.nome, e)
+
+        try:
+            tentativas = max(1, self.config.retry_tentativas)
+            esperas = esperas_retry(tentativas, self.config.retry_espera_s)
+            for numero in range(1, tentativas + 1):
+                tentativa = await self._tentar_uma_vez(posto, combustivel, cidade)
+                log.info(
+                    "Posto %s tentativa %d/%d: %s em %.1f ms",
+                    posto.nome,
+                    numero,
+                    tentativas,
+                    tentativa.resultado.status,
+                    tentativa.tempo_ms,
+                )
+                if not tentativa.repetir or numero == tentativas:
+                    break
+                await self._dormir(esperas[numero - 1])
+        except asyncio.CancelledError:
+            breaker.cancelar_teste()
+            raise
+        except Exception as e:
+            log.exception("Posto %s: erro inesperado na consulta", posto.nome)
+            breaker.registrar_falha()
             return PostoResultado(
-                posto=posto.nome,
-                preco=None,
-                status=STATUS_ERRO,
-                mensagem=str(e),
+                posto=posto.nome, preco=None, status=STATUS_ERRO, mensagem=type(e).__name__
             )
+
+        if tentativa.falha:
+            breaker.registrar_falha()
+        else:
+            breaker.registrar_sucesso()
+        return tentativa.resultado
 
     def _parse_response(self, posto_nome: str, data: dict[str, Any]) -> PostoResultado:
         """Parse and validate posto response."""
@@ -152,6 +256,8 @@ class PostoClient:
         self, combustivel: str, cidade: str, concorrente: bool = True
     ) -> list[PostoResultado]:
         """Query all postos, either concurrently or sequentially."""
+        if not self._client:
+            raise RuntimeError("PostoClient not initialized. Use async context manager.")
         if concorrente:
             tasks = [
                 self._make_request(posto, combustivel, cidade) for posto in self.postos

@@ -32,6 +32,12 @@ class Settings(BaseSettings):
     timeout_posto_s: float = 5.0
     timeout_client_s: float = 30.0
 
+    # Tolerância a falhas (retry e circuit breaker por posto)
+    retry_tentativas: int = 3
+    retry_espera_s: float = 0.2
+    cb_limite_falhas: int = 3
+    cb_espera_s: float = 10.0
+
     # Consultas guardadas em memória (descarta a mais antiga ao passar do limite)
     consultas_max: int = 1000
 
