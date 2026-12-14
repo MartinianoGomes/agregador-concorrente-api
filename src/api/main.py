@@ -7,7 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from src.api.core.config import get_settings
 from src.api.core.logging import configure_logging, get_logger
 from src.api.dependencies import lifespan
-from src.api.routes import consultas, health, postos
+from src.api.routes import consultas, eventos, health, postos, simulacao
 
 log = get_logger(__name__)
 
@@ -54,6 +54,8 @@ def create_app() -> FastAPI:
     app.include_router(health.router)
     app.include_router(consultas.router)
     app.include_router(postos.router)
+    app.include_router(eventos.router)
+    app.include_router(simulacao.router)
 
     return app
 

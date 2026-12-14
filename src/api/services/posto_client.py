@@ -11,7 +11,13 @@ from pydantic import ValidationError
 from src.api.core.config import get_settings
 from src.api.core.logging import get_logger
 from src.api.schemas.consulta import PostoResultado
-from src.api.services.resiliencia import CircuitBreaker, ResilienciaConfig, esperas_retry
+from src.api.services.eventos import RegistroEventos
+from src.api.services.resiliencia import (
+    CircuitBreaker,
+    EstadoCircuito,
+    ResilienciaConfig,
+    esperas_retry,
+)
 from src.protocolo import (
     COMBUSTIVEIS,
     STATUS_ERRO,
@@ -51,6 +57,7 @@ class PostoClient:
         transport: httpx.AsyncBaseTransport | None = None,
         relogio: Callable[[], float] = time.monotonic,
         dormir: Callable[[float], Awaitable[None]] = asyncio.sleep,
+        eventos: RegistroEventos | None = None,
     ) -> None:
         settings = get_settings()
         self.postos = postos or [
@@ -64,6 +71,7 @@ class PostoClient:
         self._transport = transport
         self._relogio = relogio
         self._dormir = dormir
+        self._eventos = eventos
         self._client: httpx.AsyncClient | None = None
         self.breakers: dict[str, CircuitBreaker] = {
             p.nome: CircuitBreaker(
@@ -71,9 +79,31 @@ class PostoClient:
                 self.config.cb_limite_falhas,
                 self.config.cb_espera_s,
                 relogio=relogio,
+                ao_mudar=self._registrar_circuito(p.nome),
             )
             for p in self.postos
         }
+
+    def _registrar(self, tipo: str, **campos: Any) -> None:
+        """Registra um evento, se houver registro configurado."""
+        if self._eventos is not None:
+            self._eventos.registrar(tipo, **campos)
+
+    def _registrar_circuito(
+        self, posto: str
+    ) -> Callable[[EstadoCircuito, EstadoCircuito, int], None]:
+        """Callback que transforma cada mudança de estado do circuito em evento."""
+
+        def registrar(de: EstadoCircuito, para: EstadoCircuito, falhas: int) -> None:
+            self._registrar(
+                "circuito",
+                posto=posto,
+                de=de.value,
+                para=para.value,
+                falhas_consecutivas=falhas,
+            )
+
+        return registrar
 
     def estados(self) -> list[dict[str, Any]]:
         """Estado do circuito de cada posto, na ordem dos postos."""
@@ -190,6 +220,7 @@ class PostoClient:
         breaker = self.breakers[posto.nome]
         if not breaker.permitir():
             log.warning("Posto %s: circuito aberto, consulta recusada sem requisição", posto.nome)
+            self._registrar("bloqueada", posto=posto.nome, erro="circuito aberto")
             return PostoResultado(
                 posto=posto.nome,
                 preco=None,
@@ -210,6 +241,23 @@ class PostoClient:
                     tentativa.resultado.status,
                     tentativa.tempo_ms,
                 )
+                status = tentativa.resultado.status
+                self._registrar(
+                    "tentativa",
+                    posto=posto.nome,
+                    tentativa=numero,
+                    de=tentativas,
+                    resultado=status,
+                    tempo_ms=round(tentativa.tempo_ms, 1),
+                    timeout=status == STATUS_TIMEOUT,
+                    erro=(
+                        tentativa.resultado.mensagem
+                        if status in (STATUS_ERRO, STATUS_TIMEOUT, STATUS_INDISPONIVEL)
+                        else None
+                    ),
+                    cidade=cidade,
+                    combustivel=combustivel,
+                )
                 if not tentativa.repetir or numero == tentativas:
                     break
                 await self._dormir(esperas[numero - 1])
@@ -228,6 +276,56 @@ class PostoClient:
         else:
             breaker.registrar_sucesso()
         return tentativa.resultado
+
+    async def _simulacao(
+        self, posto: PostoConfig, metodo: str, corpo: dict[str, Any] | None = None
+    ) -> dict[str, Any]:
+        """GET/PUT de /admin/simulacao num posto. Sem retry e sem circuit breaker; nunca levanta."""
+        if not self._client:
+            raise RuntimeError("PostoClient not initialized. Use async context manager.")
+        resultado: dict[str, Any] = {
+            "posto": posto.nome,
+            "ok": False,
+            "indisponivel": None,
+            "latencia_ms": None,
+            "erro": None,
+        }
+        try:
+            resp = await self._client.request(
+                metodo, f"{posto.url}/admin/simulacao", json=corpo
+            )
+            if not resp.is_success:
+                return {**resultado, "erro": f"HTTP {resp.status_code}"}
+            dados = resp.json()
+            return {
+                **resultado,
+                "ok": True,
+                "indisponivel": bool(dados["indisponivel"]),
+                "latencia_ms": int(dados["latencia_ms"]),
+            }
+        except httpx.TimeoutException:
+            erro = "Timeout"
+        except httpx.ConnectError:
+            erro = "Connection refused"
+        except (httpx.HTTPError, ValueError, KeyError, TypeError) as e:
+            erro = str(e) or type(e).__name__
+        log.warning("Posto %s: falha ao %s /admin/simulacao: %s", posto.nome, metodo, erro)
+        return {**resultado, "erro": erro}
+
+    async def obter_simulacao(self, posto: PostoConfig) -> dict[str, Any]:
+        """Lê a simulação de falhas de um posto (indisponibilidade e atraso)."""
+        return await self._simulacao(posto, "GET")
+
+    async def aplicar_simulacao(
+        self, posto: PostoConfig, indisponivel: bool | None, latencia_ms: int | None
+    ) -> dict[str, Any]:
+        """Altera a simulação de um posto; só envia os campos que não são nulos."""
+        corpo = {
+            k: v
+            for k, v in (("indisponivel", indisponivel), ("latencia_ms", latencia_ms))
+            if v is not None
+        }
+        return await self._simulacao(posto, "PUT", corpo)
 
     def _parse_response(self, posto_nome: str, data: dict[str, Any]) -> PostoResultado:
         """Parse and validate posto response."""
@@ -275,8 +373,8 @@ class PostoClient:
         return resultados
 
 
-async def criar_posto_client() -> PostoClient:
+async def criar_posto_client(eventos: RegistroEventos | None = None) -> PostoClient:
     """Factory function for dependency injection."""
-    client = PostoClient()
+    client = PostoClient(eventos=eventos)
     await client.__aenter__()
     return client

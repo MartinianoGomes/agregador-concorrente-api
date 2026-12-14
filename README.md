@@ -206,6 +206,72 @@ curl http://localhost:8000/api/postos/estado               # D volta a "closed"
 
 Cada tentativa é registrada no log com o posto, o número da tentativa, o resultado e o tempo em ms; as mudanças de estado do circuito também são registradas.
 
+### Simulação de falhas em tempo de execução
+
+Os postos aceitam atraso artificial e indisponibilidade **sem reiniciar**. O agregador expõe um ponto único para controlá-los, então ninguém precisa conhecer as portas dos postos:
+
+```bash
+# Estado atual da simulação nos 4 postos
+curl http://localhost:8000/api/simulacao
+
+# Atraso de 1,5 s no posto D
+curl -X PUT http://localhost:8000/api/simulacao -H "Content-Type: application/json" \
+  -d '{"postos": ["D"], "latencia_ms": 1500}'
+
+# Posto D fora do ar (os demais continuam)
+curl -X PUT http://localhost:8000/api/simulacao -H "Content-Type: application/json" \
+  -d '{"postos": ["D"], "indisponivel": true}'
+
+# Restaurar tudo
+curl -X PUT http://localhost:8000/api/simulacao -H "Content-Type: application/json" \
+  -d '{"postos": ["A","B","C","D"], "indisponivel": false, "latencia_ms": 0}'
+```
+
+- `postos`: de 1 a 4 entre `A`, `B`, `C`, `D`. Informe ao menos um entre `indisponivel` e `latencia_ms` (0 a 60000); o que não for enviado não muda.
+- A resposta lista cada posto com `ok`, `indisponivel`, `latencia_ms` e `erro`. Um posto inalcançável vem com `ok: false` e o motivo, sem derrubar os outros.
+- A simulação **não passa por retry nem circuit breaker**, então funciona mesmo com o circuito de um posto aberto.
+- Cada alteração aplicada gera um evento `simulacao` no [registro de eventos](#registro-de-eventos). Os endpoints antigos `/admin/indisponivel` e `/admin/disponivel` dos postos continuam valendo, assim como `--latencia-ms` na inicialização.
+- Os endpoints de simulação **não têm autenticação**: são para testes e demonstração.
+
+**Roteiro de demonstração** (com os 4 postos HTTP e o backend no ar):
+
+1. **Consulta normal:** `curl "http://localhost:8000/api/consultas/combinar?combustivel=etanol&cidade=Belém"` devolve os 4 postos.
+2. **Latência artificial:** `PUT` com `{"postos": ["D"], "latencia_ms": 1500}`; consulte de novo e compare `tempo_ms`.
+3. **Interrupção:** `PUT` com `{"postos": ["D"], "indisponivel": true}`; a consulta devolve os 3 postos e D em `indisponiveis` (**resultado parcial**).
+4. **Circuit Breaker:** repita a consulta 3 vezes e veja `GET /api/postos/estado` mostrar D `open`; as consultas seguintes recusam D na hora (`circuito aberto`).
+5. **Recuperação:** `PUT` com `{"postos": ["D"], "indisponivel": false, "latencia_ms": 0}`, espere `CB_ESPERA_S` (10 s) e consulte; D passa por `half_open` e volta a `closed`.
+6. **Evidência:** `curl "http://localhost:8000/api/eventos?posto=D&limite=30"` ou o arquivo `resultados/logs/eventos.jsonl`.
+
+### Registro de eventos
+
+Além do log de texto, o backend grava **eventos estruturados** (um JSON por linha, o formato JSON Lines) em `resultados/logs/eventos.jsonl` e guarda os últimos `EVENTOS_MEMORIA_MAX` (padrão 500) em memória. Eles cobrem o que o enunciado pede na seção 6.6: serviço consultado, data e hora, tempo de resposta, timeout, erros de comunicação, tentativas de recuperação e situação de disponibilidade. Para guardar só em memória, deixe `EVENTOS_LOG_PATH` vazio.
+
+| `tipo` | Quando | Campos principais |
+| --- | --- | --- |
+| `tentativa` | cada requisição a um posto | `posto`, `tentativa`, `de`, `resultado`, `tempo_ms`, `timeout`, `erro`, `cidade`, `combustivel` |
+| `bloqueada` | consulta recusada com o circuito aberto | `posto`, `erro` |
+| `circuito` | mudança de estado do circuito | `posto`, `de`, `para`, `falhas_consecutivas` |
+| `consulta` | fim de uma consulta | `consulta_id`, `cidade`, `combustivel`, `estrategia`, `tempo_ms`, `sucessos`, `indisponiveis`, `parcial` |
+| `simulacao` | alteração da simulação de falhas | `posto`, `indisponivel`, `latencia_ms` |
+
+Todo evento tem também `ts` (data e hora em UTC, ISO 8601). `parcial` é verdadeiro quando algum posto respondeu e outro falhou; `nao_atendida` não conta como falha. Exemplo de linha:
+
+```json
+{"ts": "2026-12-14T15:04:05.123456+00:00", "tipo": "tentativa", "posto": "D", "tentativa": 2, "de": 3, "resultado": "indisponivel", "tempo_ms": 3.4, "timeout": false, "erro": "Connection refused", "cidade": "Belém", "combustivel": "etanol"}
+```
+
+```bash
+# Últimos eventos de um posto, por tipo
+curl "http://localhost:8000/api/eventos?posto=D&tipo=circuito&limite=20"
+```
+
+```python
+# Análise dos experimentos
+import pandas as pd
+eventos = pd.read_json("resultados/logs/eventos.jsonl", lines=True)
+eventos[eventos.tipo == "tentativa"].groupby("posto").tempo_ms.describe()
+```
+
 ## Rodar os experimentos
 
 Cada experimento **sobe e derruba sozinho** os 4 postos e o agregador (portas 7000–7004, para não colidir com o `run_all`). Basta ter os CSVs em `data/` e `matplotlib` instalado.

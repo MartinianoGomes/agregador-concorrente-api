@@ -1,7 +1,7 @@
 """Schemas for consulta endpoints."""
 
 from typing import Literal, Optional
-from pydantic import BaseModel, Field, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class ConsultaRequest(BaseModel):
@@ -153,6 +153,62 @@ class PostoEstado(BaseModel):
     proxima_tentativa_em_s: Optional[float] = Field(
         default=None, description="Segundos até testar o posto de novo (só com o circuito aberto)"
     )
+
+
+LATENCIA_MAX_MS = 60000
+
+
+class SimulacaoUpdate(BaseModel):
+    """Alteração parcial da simulação de falhas de um posto."""
+
+    indisponivel: Optional[bool] = Field(
+        default=None, description="Simula posto fora do ar (responde status 'indisponivel')"
+    )
+    latencia_ms: Optional[int] = Field(
+        default=None, ge=0, le=LATENCIA_MAX_MS, description="Atraso artificial por consulta (ms)"
+    )
+
+    @model_validator(mode="after")
+    def _exige_algum_campo(self) -> "SimulacaoUpdate":
+        if self.indisponivel is None and self.latencia_ms is None:
+            raise ValueError("informe 'indisponivel' e/ou 'latencia_ms'")
+        return self
+
+
+class SimulacaoPosto(BaseModel):
+    """Estado atual da simulação de falhas de um posto."""
+
+    posto: str
+    indisponivel: bool
+    latencia_ms: int
+
+
+class SimulacaoRequest(BaseModel):
+    """Simulação de falhas aplicada a um ou mais postos pelo agregador."""
+
+    postos: list[Literal["A", "B", "C", "D"]] = Field(
+        ..., min_length=1, description="Postos afetados (1 a 4)"
+    )
+    indisponivel: Optional[bool] = Field(default=None, description="Simula posto fora do ar")
+    latencia_ms: Optional[int] = Field(
+        default=None, ge=0, le=LATENCIA_MAX_MS, description="Atraso artificial por consulta (ms)"
+    )
+
+    @model_validator(mode="after")
+    def _exige_algum_campo(self) -> "SimulacaoRequest":
+        if self.indisponivel is None and self.latencia_ms is None:
+            raise ValueError("informe 'indisponivel' e/ou 'latencia_ms'")
+        return self
+
+
+class SimulacaoPostoEstado(BaseModel):
+    """Resultado da leitura/alteração da simulação de um posto."""
+
+    posto: str
+    ok: bool
+    indisponivel: Optional[bool] = None
+    latencia_ms: Optional[int] = None
+    erro: Optional[str] = Field(default=None, description="Motivo, quando o posto não respondeu")
 
 
 class HealthResponse(BaseModel):
