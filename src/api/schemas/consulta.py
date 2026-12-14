@@ -144,6 +144,17 @@ class IndiceItem(BaseModel):
     criada_em: Optional[str] = None
 
 
+class PostoEstado(BaseModel):
+    """Estado do circuit breaker de um posto."""
+
+    posto: str
+    estado: Literal["closed", "open", "half_open"]
+    falhas_consecutivas: int
+    proxima_tentativa_em_s: Optional[float] = Field(
+        default=None, description="Segundos até testar o posto de novo (só com o circuito aberto)"
+    )
+
+
 class HealthResponse(BaseModel):
     """Health check response."""
 

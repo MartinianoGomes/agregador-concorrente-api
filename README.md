@@ -167,10 +167,44 @@ python -m src.cliente --host localhost --porta 5000
    curl -X POST http://localhost:6001/admin/indisponivel
    curl -X POST http://localhost:6001/admin/disponivel
 
+   # Estado do circuit breaker de cada posto
+   curl http://localhost:8000/api/postos/estado
+
    # Documentação interativa (Swagger UI)
    # Agregador: http://localhost:8000/docs
    # Posto A:   http://localhost:6001/docs
    ```
+
+### Tolerância a falhas (retry e circuit breaker)
+
+O backend FastAPI protege cada posto com **timeout**, **retry** e **circuit breaker**. Uma falha em um posto nunca derruba a consulta: os outros postos respondem normalmente.
+
+| Variável (`.env`) | Padrão | Significado |
+| --- | --- | --- |
+| `TIMEOUT_POSTO_S` | 5.0 | tempo máximo de espera por um posto |
+| `RETRY_TENTATIVAS` | 3 | tentativas por consulta a um posto (inclui a primeira; `1` desliga o retry) |
+| `RETRY_ESPERA_S` | 0.2 | espera base entre tentativas (dobra a cada uma: 0,2 s, 0,4 s) |
+| `CB_LIMITE_FALHAS` | 3 | consultas com falha seguidas para abrir o circuito |
+| `CB_ESPERA_S` | 10.0 | tempo com o circuito aberto antes de testar o posto de novo |
+
+**O que conta como falha.** Conexão recusada, HTTP 5xx, resposta `indisponivel` e timeout. Conexão recusada, 5xx e `indisponivel` são repetidos; o **timeout não é repetido** (já gastou o tempo máximo), mas conta para o circuito. Respostas válidas (`sucesso`, `nao_atendida`, HTTP 4xx) não são falha. O circuito conta por consulta ao posto, depois dos retries.
+
+**Estados do circuito de cada posto:**
+- `closed`: normal; as consultas chamam o posto.
+- `open`: depois de `CB_LIMITE_FALHAS` falhas seguidas. As consultas respondem na hora `indisponivel` com a mensagem `circuito aberto`, sem chamar o posto.
+- `half_open`: passados `CB_ESPERA_S`, uma única consulta de teste é enviada. Se der certo, o circuito volta a `closed`; se falhar, volta a `open`. É assim que um posto se recupera **sem reiniciar o sistema**.
+
+**Demonstração:**
+```bash
+curl -X POST http://localhost:6004/admin/indisponivel      # derruba o posto D
+# repita 3 consultas em /api/consultas/combinar ...
+curl http://localhost:8000/api/postos/estado               # D aparece como "open"
+curl -X POST http://localhost:6004/admin/disponivel        # D volta
+# espere 10 s e consulte de novo
+curl http://localhost:8000/api/postos/estado               # D volta a "closed"
+```
+
+Cada tentativa é registrada no log com o posto, o número da tentativa, o resultado e o tempo em ms; as mudanças de estado do circuito também são registradas.
 
 ## Rodar os experimentos
 
