@@ -32,6 +32,9 @@ class Settings(BaseSettings):
     timeout_posto_s: float = 5.0
     timeout_client_s: float = 30.0
 
+    # Consultas guardadas em memória (descarta a mais antiga ao passar do limite)
+    consultas_max: int = 1000
+
     # Logging
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
 

@@ -24,14 +24,7 @@ Trabalho 1 da disciplina **Sistemas Distribuídos** (UNIFESSPA/FACSI), Prof. Gle
 ```
 .
 ├── src/                          # Código-fonte da aplicação
-│   ├── api/                      # Backend FastAPI (novo)
-│   │   ├── core/                 # Configuração, logging
-│   │   ├── schemas/              # Pydantic models (request/response)
-│   │   ├── routes/               # Endpoints da API
-│   │   ├── services/             # Lógica de negócio
-│   │   ├── dependencies.py       # Injeção de dependência FastAPI
-│   │   └── main.py               # Factory da aplicação + entry point
-│   ├── protocolo.py              # Constantes e helpers do protocolo JSON
+│   ├── protocolo.py              # Constantes, helpers do protocolo JSON e consolidar()
 │   ├── posto.py                  # Servidor TCP de um posto (4 instâncias em portas 6001-6004)
 │   ├── agregador.py              # Servidor agregador TCP (porta 5000)
 │   ├── cliente.py                # Cliente CLI TCP
@@ -42,6 +35,7 @@ Trabalho 1 da disciplina **Sistemas Distribuídos** (UNIFESSPA/FACSI), Prof. Gle
 │       ├── services/             # Lógica de negócio
 │       │   ├── posto_http.py     # Servidor HTTP/REST de um posto (portas 6001-6004)
 │       │   ├── posto_client.py   # Cliente HTTP assíncrono para postos
+│       │   ├── consulta_store.py # Consultas guardadas em memória + índice
 │       │   └── agregador_service.py
 │       ├── dependencies.py       # Injeção de dependência FastAPI
 │       └── main.py               # Factory da aplicação + entry point
@@ -129,6 +123,8 @@ python -m src.cliente --host localhost --porta 5000
    python -m src.api.services.posto_http --nome D --porta 6004 --anp data/anp_posto_d.csv
    ```
 
+   > **Consultas guardadas:** ficam só em memória e o backend guarda no máximo `CONSULTAS_MAX` (padrão 1000, configurável no `.env`); ao passar do limite a mais antiga é descartada, e reiniciar o backend apaga todas. Um id descartado responde 404.
+
    > **Dica:** Use `--latencia-ms N` para simular latência artificial (ex.: `--latencia-ms 200`).
    > Use os endpoints `/admin/indisponivel` e `/admin/disponivel` para simular falhas.
 
@@ -154,6 +150,15 @@ python -m src.cliente --host localhost --porta 5000
 
    # Consulta de preços no agregador (GET query params)
    curl "http://localhost:8000/api/consultas/combinar?combustivel=gasolina_comum&cidade=Belém&estrategia=concorrente"
+
+   # Toda consulta devolve "consulta_id" e "criada_em". Reler uma consulta guardada:
+   curl "http://localhost:8000/api/consultas/<consulta_id>/resultados"
+
+   # Mesma consulta reorganizada por posto (todos os postos, com ou sem preço)
+   curl "http://localhost:8000/api/consultas/<consulta_id>/resultados?pivot=posto"
+
+   # Consultas já feitas para uma cidade e combustível (sem acento/caixa), mais recente primeiro
+   curl "http://localhost:8000/api/consultas/indice?cidade=belem&combustivel=gasolina_comum"
 
    # Consulta direta em um posto (GET query params)
    curl "http://localhost:6001/api/consulta?combustivel=gasolina_comum&cidade=Belém"

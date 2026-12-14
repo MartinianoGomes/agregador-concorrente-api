@@ -101,3 +101,32 @@ def validar_requisicao_consulta(msg: dict[str, Any]) -> tuple[bool, str]:
     if estrategia is not None and estrategia not in ESTRATEGIAS:
         return False, f"estratégia inválida: {estrategia!r}"
     return True, ""
+
+
+# ---------- Consolidação ----------
+def consolidar(
+    respostas_brutas: list[dict[str, Any]],
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], dict[str, Any] | None]:
+    """Separa sucesso (ranking) de indisponíveis e identifica o menor preço.
+
+    Só entra no ranking a resposta com status de sucesso **e** preço presente;
+    o resto vai para `indisponiveis`, na ordem de entrada. A ordenação por
+    preço crescente é estável (empate mantém a ordem de entrada).
+
+    Retorna `(sucessos_ordenados, indisponiveis, menor_preco)`, em que
+    `menor_preco` é `{"posto", "preco"}` ou `None` se ninguém respondeu.
+    """
+    sucessos: list[dict[str, Any]] = []
+    indisponiveis: list[dict[str, Any]] = []
+    for r in respostas_brutas:
+        if r.get("status") == STATUS_SUCESSO and r.get("preco") is not None:
+            sucessos.append(r)
+        else:
+            indisponiveis.append(r)
+    sucessos.sort(key=lambda r: r["preco"])
+    menor = (
+        {"posto": sucessos[0]["posto"], "preco": sucessos[0]["preco"]}
+        if sucessos
+        else None
+    )
+    return sucessos, indisponiveis, menor

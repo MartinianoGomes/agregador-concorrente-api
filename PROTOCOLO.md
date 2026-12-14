@@ -112,6 +112,10 @@ Erro na requisição (JSON inválido, combustível desconhecido, etc.):
 
 Conexão **curta** (um pedido, uma resposta, fechamento): o lado que terminou de ler/escrever fecha o socket. Não há `KEEPALIVE` nem reutilização de conexão nesta versão.
 
+## API REST (FastAPI)
+
+A API REST do backend acrescenta `consulta_id` e `criada_em` (ISO 8601, UTC) à resposta da consulta e guarda o resultado em memória para leitura posterior (`/api/consultas/{consulta_id}/resultados`, `?pivot=posto` e `/api/consultas/indice`). O protocolo TCP descrito acima **não muda**.
+
 ## Versão
 
 `v1` — publicada em 14/11/2026. Mudanças devem ser documentadas neste arquivo e refletidas em `src/protocolo.py`.
