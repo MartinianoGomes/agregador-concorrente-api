@@ -1,0 +1,158 @@
+{
+  "experimento": "exp_2_latencia_rapido",
+  "timestamp": 1797268864,
+  "config": {
+    "timeout_posto_s": 5.0,
+    "retry_tentativas": 3,
+    "retry_espera_s": 0.2,
+    "cb_limite_falhas": 3,
+    "cb_espera_s": 10.0
+  },
+  "cidade": "Belém",
+  "combustivel": "gasolina_comum",
+  "niveis_ms": [
+    0,
+    1000,
+    8000
+  ],
+  "rodadas": 1,
+  "rapido": true,
+  "brutos": {
+    "so_D": {
+      "sequencial": {
+        "0": [
+          {
+            "tempo_ms": 49.8,
+            "resultados": 4,
+            "indisponiveis": []
+          }
+        ],
+        "1000": [
+          {
+            "tempo_ms": 1042.5,
+            "resultados": 4,
+            "indisponiveis": []
+          }
+        ],
+        "8000": [
+          {
+            "tempo_ms": 5034.0,
+            "resultados": 3,
+            "indisponiveis": [
+              "D"
+            ]
+          }
+        ]
+      },
+      "concorrente": {
+        "0": [
+          {
+            "tempo_ms": 43.2,
+            "resultados": 4,
+            "indisponiveis": []
+          }
+        ],
+        "1000": [
+          {
+            "tempo_ms": 1039.5,
+            "resultados": 4,
+            "indisponiveis": []
+          }
+        ],
+        "8000": [
+          {
+            "tempo_ms": 5028.1,
+            "resultados": 3,
+            "indisponiveis": [
+              "D"
+            ]
+          }
+        ]
+      }
+    },
+    "todos": {
+      "sequencial": {
+        "0": [
+          {
+            "tempo_ms": 32.6,
+            "resultados": 4,
+            "indisponiveis": []
+          }
+        ],
+        "1000": [
+          {
+            "tempo_ms": 4066.1,
+            "resultados": 4,
+            "indisponiveis": []
+          }
+        ],
+        "8000": [
+          {
+            "tempo_ms": 20088.0,
+            "resultados": 0,
+            "indisponiveis": [
+              "A",
+              "B",
+              "C",
+              "D"
+            ]
+          }
+        ]
+      },
+      "concorrente": {
+        "0": [
+          {
+            "tempo_ms": 26.3,
+            "resultados": 4,
+            "indisponiveis": []
+          }
+        ],
+        "1000": [
+          {
+            "tempo_ms": 1041.9,
+            "resultados": 4,
+            "indisponiveis": []
+          }
+        ],
+        "8000": [
+          {
+            "tempo_ms": 5052.6,
+            "resultados": 0,
+            "indisponiveis": [
+              "A",
+              "B",
+              "C",
+              "D"
+            ]
+          }
+        ]
+      }
+    }
+  },
+  "media_ms": {
+    "so_D": {
+      "sequencial": [
+        49.8,
+        1042.5,
+        5034.0
+      ],
+      "concorrente": [
+        43.2,
+        1039.5,
+        5028.1
+      ]
+    },
+    "todos": {
+      "sequencial": [
+        32.6,
+        4066.1,
+        20088.0
+      ],
+      "concorrente": [
+        26.3,
+        1041.9,
+        5052.6
+      ]
+    }
+  }
+}

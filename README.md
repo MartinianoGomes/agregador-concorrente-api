@@ -290,6 +290,24 @@ Opções comuns: `--cidade`, `--combustivel` (padrão: Belém / gasolina_comum).
 
 Saída em `resultados/`: JSON com os dados brutos e estatísticas, PNGs dos gráficos e `logs/` dos processos.
 
+### Experimentos REST (Trabalho 2)
+
+Os seis experimentos do enunciado rodam contra o **backend REST**, com 4 postos HTTP e o backend como processos reais e independentes (backend na porta 7100, postos A–D em 7101–7104). Cada experimento sobe e derruba tudo sozinho e recusa começar se alguma dessas portas estiver ocupada.
+
+```bash
+python -m experimentos.rest.exp_1_normal            # funcionamento normal (tempo total e por posto)
+python -m experimentos.rest.exp_2_latencia          # latência de 0 a 8000 ms (timeout de 5 s)
+python -m experimentos.rest.exp_3_indisponivel      # D fora, D encerrado durante a consulta, D pendurado
+python -m experimentos.rest.exp_4_circuit_breaker   # circuito abre, bloqueia, HALF-OPEN, volta a CLOSED
+python -m experimentos.rest.exp_5_simultaneas       # 1 a 50 clientes simultâneos
+python -m experimentos.rest.exp_6_recuperacao       # D encerrado e reiniciado sem reiniciar o backend
+python -m experimentos.rest.executar_todos          # os seis em sequência + RESUMO.md
+```
+
+Opções: `--cidade`, `--combustivel`, `--rodadas` e `--rapido` (menos rodadas e pontos, só para conferir o funcionamento; grava arquivos com sufixo `_rapido`). Todos usam a configuração padrão do backend (timeout 5 s, 3 tentativas, circuito abre com 3 falhas), gravada no campo `config` de cada JSON; os exps. 4 e 6 usam espera do circuito de 3 s para durarem menos.
+
+Saída em `resultados/rest/`: `exp_N_<nome>.json` (dados brutos, estatísticas, configuração e trechos do registro de eventos), PNGs, `exp_N_<nome>_tabela.md` e `RESUMO.md`. Os logs de processo e o registro de eventos completo ficam em `resultados/rest/logs/` (ignorada pelo git). O tempo individual de cada posto vem dos eventos `tentativa` gravados pelo backend durante cada consulta.
+
 ## Divisão de responsabilidades
 
 Ver a [issue inicial no GitHub](#) (a criar) ou a [proposta inicial no doc do grupo](https://claude.ai/artifact/T1jSLmcGik6xKXDqK5aL2B#divis%C3%A3o-de-atividades-6-integrantes).
