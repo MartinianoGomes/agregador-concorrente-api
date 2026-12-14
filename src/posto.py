@@ -32,6 +32,10 @@ log = logging.getLogger("posto")
 
 # ---------- Carregamento da base ----------
 def carregar_base_precos(csv_path: Path) -> dict[tuple[str, str], float]:
+    return {k: v["preco"] for k, v in carregar_ofertas(csv_path).items()}
+
+
+def carregar_ofertas(csv_path: Path) -> dict[tuple[str, str], dict]:
     """Carrega os preços mais recentes de cada estabelecimento."""
 
     mapa_combustiveis = {
@@ -69,23 +73,21 @@ def carregar_base_precos(csv_path: Path) -> dict[tuple[str, str], float]:
 
             chave = (cnpj, cidade, combustivel)
 
-            if chave not in ultimas_coletas:
-                ultimas_coletas[chave] = (data, preco)
-            else:
-                data_anterior, _ = ultimas_coletas[chave]
+            if chave not in ultimas_coletas or data > ultimas_coletas[chave][0]:
+                endereco = ", ".join(filter(None, (
+                    linha.get("Nome da Rua") or linha.get("Endereco"),
+                    linha.get("Numero Rua"), linha.get("Bairro"),
+                )))
+                ultimas_coletas[chave] = data, dict(
+                    preco=preco, data_coleta=data.isoformat(),
+                    nome=linha.get("Revenda") or None, endereco=endereco or None,
+                )
 
-                if data > data_anterior:
-                    ultimas_coletas[chave] = (data, preco)
-
-    # Menor preço entre as últimas coletas dos estabelecimentos.
-    base: dict[tuple[str, str], float] = {}
-
-    for (_, cidade, combustivel), (_, preco) in ultimas_coletas.items():
+    base = {}
+    for (_, cidade, combustivel), (_, oferta) in ultimas_coletas.items():
         chave = (cidade, combustivel)
-
-        if chave not in base or preco < base[chave]:
-            base[chave] = preco
-
+        if chave not in base or oferta["preco"] < base[chave]["preco"]:
+            base[chave] = oferta
     return base
 
 

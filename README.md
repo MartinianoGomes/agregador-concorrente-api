@@ -1,5 +1,43 @@
 # Agregador Concorrente de Preços de Combustíveis — Região Norte
 
+## Trabalho 2 · Aplicação Web com REST e JSON
+
+[Documentação técnica](docs/documentacao.pdf) · [Apresentação](docs/apresentacao.html) · [Demonstração prática](docs/roteiro.md) · [Índice de materiais](docs/README.md)
+
+### Lotes promocionais
+
+O preço de referência vem do CSV. Na demonstração, Horizonte (A) e Tapajós (B) têm descontos de R$ 0,30 e R$ 0,20 por litro, respectivamente. Arara (C) e Vitória (D) já concluíram os seus lotes e só informam o preço normal. Uma reserva aprovada preserva o preço confirmado. Ao esgotar o lote, a consulta seguinte ordena os postos de novo pelo preço vigente.
+
+### Testes com até 100 clientes
+
+[Guia de teste](docs/carga.md) · [Relatório de carga em PDF](resultados/carga/relatorio.pdf) · [Versão HTML](resultados/carga/relatorio.html) · [Resumo em JSON](resultados/carga/resumo.json)
+
+Em **Simulador → Teste de carga**, compare 10 usuários com 0 e 800 ms de atraso de rede. Em **Ofertas → Reservar**, experimente 30 pedidos de 2 L no Horizonte com saldo inicial de 32 L.
+
+Para simular clientes com conexões HTTP independentes, execute `python -m experimentos.carga_http`. O roteiro mede 718 consultas, 50 reservas concorrentes e o reenvio de um pedido com confirmação tardia. Os serviços de teste são temporários. Execute os experimentos em sequência, pois compartilham as portas 8200 e 6201 a 6204.
+
+Valide o laboratório com `python -m unittest tests.test_promocoes tests.test_indisponibilidade tests.test_carga_http -v`. A suíte completa com FastAPI requer as dependências de `requirements.txt` e `python -m pytest -q`.
+
+### Seis experimentos obrigatórios
+
+[Relatório da execução em PDF](resultados/trabalho2/relatorio.pdf) · [Versão HTML](resultados/trabalho2/relatorio.html) · [Consultas em CSV](resultados/trabalho2/consultas.csv) · [Medições em JSON](resultados/trabalho2/medicoes.json) · [Eventos dos circuitos](resultados/trabalho2/eventos.jsonl)
+
+Execute `python -m experimentos.trabalho2` na raiz da API com Python 3.10 ou superior. O roteiro inicia um agregador na porta 8200 e quatro processos de teste nas portas 6201 a 6204, executa os cenários e encerra os processos criados. Deixe essas portas livres. Não é necessário iniciar o frontend. Apenas os dados fictícios temporários desse laboratório são usados. A etapa de recuperação encerra e recria o posto D do teste.
+
+Os dados experimentais arquivados registram a execução anterior à mudança dos descontos. Cada execução substitui os resultados digitais em `resultados/trabalho2`. Para atualizar o PDF, abra o HTML e imprima em A4 sem cabeçalhos do navegador. Para regenerar apenas o HTML e os cinco SVGs com os dados existentes, execute `python -m experimentos.relatorio_web`. No CSV, os tempos são em milissegundos. A fase numérica representa o atraso de D no experimento 2 e o número de clientes por lote no experimento 5.
+
+[Requisitos funcionais, não funcionais e critérios de aceitação](docs/requisitos.md)
+
+Execute `python -m scripts.web_local` na raiz deste repositório com Python 3.10 ou superior. Essa opção de laboratório usa a biblioteca padrão e abre cinco processos locais. O agregador na porta 8000 chama os postos A, B, C e D nas portas 6001 a 6004. Cada posto lê um CSV fictício separado. Mantenha o terminal aberto. Ctrl+C encerra os serviços.
+
+Em outro terminal, execute `npm ci` e `npm run dev` no repositório do frontend. O Vite encaminha as requisições de /api ao agregador. A opção FastAPI com Swagger é `python -m scripts.demo_api --servir` após instalar as dependências. Selecione apenas um dos dois servidores, pois usam as mesmas portas.
+
+Com os quatro postos nos padrões iniciais, execute `python -m scripts.experimento_http` em outro terminal neste diretório. O teste mede as estratégias, aplica 1.500 ms de atraso em D, verifica retry e bloqueio e restaura D para 390 ms. Aguarda a pausa antes de consultar novamente. Os arquivos `resultados/demo/http.html` e `resultados/demo/http.json` registram as medições. Os pedidos e controles são compartilhados entre navegadores. Reiniciar os processos limpa os pedidos. Use apenas em ambiente local de demonstração.
+
+[API REST, gráficos, reservas concorrentes e simulação de falhas](docs/reservas.md) · Gere o relatório local com `python -m scripts.demo_api`.
+
+## Trabalho 1 · Histórico da versão TCP
+
 Trabalho 1 da disciplina **Sistemas Distribuídos** (UNIFESSPA/FACSI), Prof. Gleison de Oliveira Medeiros. Grupo III — Tema 3.
 
 > Aplicação cliente-servidor em Python que consulta, por sockets TCP, preços de combustíveis em quatro postos independentes (redes de abastecimento da Região Norte), nos modos **sequencial** e **concorrente** (threads). Os preços vêm de um recorte da série histórica semanal da ANP.
@@ -15,7 +53,7 @@ Trabalho 1 da disciplina **Sistemas Distribuídos** (UNIFESSPA/FACSI), Prof. Gle
 
 ## Documentação
 
-- Especificação de requisitos e modelagem UML: [Google Doc do grupo](https://docs.google.com/document/d/1abc/edit) (editável — substituir pelo link real).
+- [Requisitos e modelagem atualizados](docs/README.md).
 - Protocolo de aplicação (JSON sobre TCP): [`PROTOCOLO.md`](PROTOCOLO.md).
 - Guia de contribuição (branches, commits, PRs): [`CONTRIBUTING.md`](CONTRIBUTING.md).
 
@@ -65,8 +103,8 @@ Trabalho 1 da disciplina **Sistemas Distribuídos** (UNIFESSPA/FACSI), Prof. Gle
 ## Instalação
 
 ```bash
-git clone https://github.com/<organizacao-ou-usuario>/agregador-combustiveis-norte.git
-cd agregador-combustiveis-norte
+git clone https://github.com/MartinianoGomes/agregador-concorrente-api.git
+cd agregador-concorrente-api
 python -m venv .venv
 source .venv/bin/activate          # Linux/macOS
 .venv\Scripts\activate             # Windows
@@ -185,9 +223,8 @@ Opções comuns: `--cidade`, `--combustivel` (padrão: Belém / gasolina_comum).
 
 Saída em `resultados/`: JSON com os dados brutos e estatísticas, PNGs dos gráficos e `logs/` dos processos.
 
-## Divisão de responsabilidades
+## Divisão de responsabilidades do Trabalho 1
 
-Ver a [issue inicial no GitHub](#) (a criar) ou a [proposta inicial no doc do grupo](https://claude.ai/artifact/T1jSLmcGik6xKXDqK5aL2B#divis%C3%A3o-de-atividades-6-integrantes).
 
 Resumo:
 
@@ -200,7 +237,7 @@ Resumo:
 | Marília | Documento de requisitos + revisão final |
 | Martiniano | Cliente (`src/cliente.py`) + `PROTOCOLO.md` |
 
-## Apresentação
+## Apresentação do Trabalho 1 · Histórico
 
 - **Data:** 16/11/2026
 - **Duração:** 15 a 20 minutos

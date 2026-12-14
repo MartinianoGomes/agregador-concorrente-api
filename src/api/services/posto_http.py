@@ -14,206 +14,96 @@ Opcional: `--latencia-ms N` injeta um atraso artificial em cada resposta,
 usado para simular latência de rede nos experimentos.
 """
 
-from __future__ import annotations
-
 import argparse
+import asyncio
 import logging
 import time
-from contextlib import asynccontextmanager
 from pathlib import Path
 
 import uvicorn
-from fastapi import FastAPI, HTTPException, Query, status
-from fastapi.middleware.cors import CORSMiddleware
+from fastapi import FastAPI, HTTPException, Query
 
-from src import protocolo as p
-from src.posto import carregar_base_precos
+from src.posto import carregar_ofertas
+from src.protocolo import COMBUSTIVEIS
 from src.api.schemas.consulta import (
-    HealthResponse,
-    PostoConsultaRequest,
-    PostoResultado,
+    Controle, HealthResponse, Pedido, PostoConsultaRequest, PostoResultado,
 )
+from src.api.services.promocoes import Promocoes, capacidade
 
 log = logging.getLogger("posto_http")
 
-# Estado global da aplicação (por instância/processo)
-_base_precos: dict[tuple[str, str], float] = {}
-_latencia_ms: int = 0
-_indisponivel: bool = False
-_nome_posto: str = ""
-
-
-@asynccontextmanager
-async def lifespan(app: FastAPI):
-    """Application lifespan - startup/shutdown logic."""
-    global _base_precos, _latencia_ms, _indisponivel, _nome_posto
-    # Startup
-    log.info("[%s] Posto HTTP iniciado — %d entradas na base", _nome_posto, len(_base_precos))
-    yield
-    # Shutdown
-    log.info("[%s] Posto HTTP encerrado", _nome_posto)
-
 
 def create_app(nome_posto: str, anp_csv: Path, latencia_ms: int) -> FastAPI:
-    """Create and configure the FastAPI application for a posto."""
-    global _base_precos, _latencia_ms, _indisponivel, _nome_posto
+    app = FastAPI(title=f"Posto {nome_posto} HTTP API")
+    controle = Controle(latencia_ms=latencia_ms)
+    ate = 0.0
 
-    _nome_posto = nome_posto
-    _latencia_ms = latencia_ms
-    _indisponivel = False
-    _base_precos = carregar_base_precos(anp_csv)
+    def fora():
+        return controle.indisponivel and (not ate or time.monotonic() < ate)
 
-    app = FastAPI(
-        title=f"Posto {nome_posto} HTTP API",
-        description=(
-            f"API REST para consulta de preços de combustíveis "
-            f"do Posto {nome_posto} (Região Norte)."
-        ),
-        version="1.0.0",
-        lifespan=lifespan,
-        docs_url="/docs",
-        redoc_url="/redoc",
-        openapi_url="/openapi.json",
-    )
+    estoque = Promocoes(nome_posto, carregar_ofertas(anp_csv), capacidade(nome_posto))
 
-    # CORS middleware
-    app.add_middleware(
-        CORSMiddleware,
-        allow_origins=["*"],
-        allow_credentials=True,
-        allow_methods=["*"],
-        allow_headers=["*"],
-    )
-
-    @app.get("/health", response_model=HealthResponse, tags=["health"])
+    @app.get("/health")
     async def health_check() -> HealthResponse:
-        """Health check endpoint."""
         return HealthResponse(service=f"posto-{nome_posto.lower()}-http")
 
-    @app.get(
-        "/api/consulta",
-        response_model=PostoResultado,
-        status_code=status.HTTP_200_OK,
-        summary="Consultar preço de combustível (GET)",
-        description=(
-            "Consulta o preço de um combustível em uma cidade "
-            "neste posto. Retorna preço e status."
-        ),
-    )
-    async def consultar_get(
-        combustivel: str = Query(..., description="Tipo de combustível"),
-        cidade: str = Query(..., min_length=1, description="Nome da cidade"),
-    ) -> PostoResultado:
-        """Consulta via query parameters (GET)."""
-        return _processar_consulta(combustivel, cidade)
+    @app.get("/api/consulta")
+    async def consultar_get(combustivel: str, cidade: str = Query(min_length=1)) -> PostoResultado:
+        if combustivel not in COMBUSTIVEIS or not cidade.strip():
+            return PostoResultado(posto=nome_posto, status="erro", mensagem="Consulta inválida")
+        await asyncio.sleep(controle.latencia_ms / 1000)
+        if fora():
+            return PostoResultado(posto=nome_posto, status="indisponivel")
+        return PostoResultado(**estoque.consultar(cidade, combustivel))
 
-    @app.post(
-        "/api/consulta",
-        response_model=PostoResultado,
-        status_code=status.HTTP_200_OK,
-        summary="Consultar preço de combustível (POST)",
-        description=(
-            "Consulta o preço de um combustível em uma cidade "
-            "neste posto via JSON body. Mantido para compatibilidade."
-        ),
-    )
+    @app.post("/api/consulta")
     async def consultar_post(request: PostoConsultaRequest) -> PostoResultado:
-        """Consulta via JSON body (POST)."""
-        return _processar_consulta(request.combustivel, request.cidade)
+        return await consultar_get(request.combustivel, request.cidade)
 
-    @app.post(
-        "/admin/indisponivel",
-        status_code=status.HTTP_200_OK,
-        summary="Marcar posto como indisponível",
-        description="Simula indisponibilidade do posto (para testes de falha).",
-    )
-    async def set_indisponivel() -> dict[str, str]:
-        """Marca o posto como indisponível."""
-        global _indisponivel
-        _indisponivel = True
-        log.warning("[%s] Posto marcado como INDISPONÍVEL (simulação)", _nome_posto)
-        return {"status": "indisponivel", "posto": _nome_posto}
+    @app.post("/api/reservas")
+    async def reservar(pedido: Pedido):
+        await asyncio.sleep(controle.latencia_ms / 1000)
+        if fora():
+            raise HTTPException(503, "Posto indisponível")
+        try:
+            return estoque.reservar(**pedido.model_dump())
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from exc
+        except LookupError as exc:
+            raise HTTPException(404, str(exc)) from exc
 
-    @app.post(
-        "/admin/disponivel",
-        status_code=status.HTTP_200_OK,
-        summary="Marcar posto como disponível",
-        description="Restaura disponibilidade do posto após simulação de falha.",
-    )
-    async def set_disponivel() -> dict[str, str]:
-        """Marca o posto como disponível."""
-        global _indisponivel
-        _indisponivel = False
-        log.info("[%s] Posto marcado como DISPONÍVEL (restaurado)", _nome_posto)
-        return {"status": "disponivel", "posto": _nome_posto}
+    @app.get("/api/reservas")
+    async def listar():
+        if fora():
+            raise HTTPException(503, "Posto indisponível")
+        return estoque.historico()
+
+    @app.put("/admin/controle")
+    async def configurar(novo: Controle):
+        nonlocal controle, ate
+        ate = time.monotonic()+novo.duracao_s if novo.duracao_s else 0
+        controle = novo
+        return controle
+
+    @app.post("/admin/indisponivel")
+    async def desligar():
+        nonlocal ate
+        ate = 0
+        controle.indisponivel = True
+        return {"posto": nome_posto, "status": "indisponivel"}
+
+    @app.post("/admin/disponivel")
+    async def ligar():
+        controle.indisponivel = False
+        return {"posto": nome_posto, "status": "disponivel"}
 
     return app
-
-
-def _processar_consulta(combustivel: str, cidade: str) -> PostoResultado:
-    """Processa uma consulta de preço, aplicando validações e latência."""
-    global _indisponivel
-
-    # Simula indisponibilidade se configurado
-    if _indisponivel:
-        log.warning("[%s] Requisição rejeitada — posto indisponível (simulado)", _nome_posto)
-        return PostoResultado(
-            posto=_nome_posto,
-            preco=None,
-            status=p.STATUS_INDISPONIVEL,
-            mensagem="Posto indisponível (simulado)",
-        )
-
-    # Valida combustível
-    if combustivel not in p.COMBUSTIVEIS:
-        log.warning("[%s] Combustível inválido: %s", _nome_posto, combustivel)
-        return PostoResultado(
-            posto=_nome_posto,
-            preco=None,
-            status=p.STATUS_ERRO,
-            mensagem=f"combustível inválido: {combustivel}",
-        )
-
-    # Valida cidade
-    if not cidade or not cidade.strip():
-        log.warning("[%s] Cidade vazia", _nome_posto)
-        return PostoResultado(
-            posto=_nome_posto,
-            preco=None,
-            status=p.STATUS_ERRO,
-            mensagem="cidade ausente ou inválida",
-        )
-
-    # Aplica latência artificial se configurada
-    if _latencia_ms > 0:
-        time.sleep(_latencia_ms / 1000.0)
-
-    # Normaliza cidade e busca preço
-    cidade_norm = p.normalizar_cidade(cidade)
-    preco = _base_precos.get((cidade_norm, combustivel))
-
-    if preco is None:
-        log.info("[%s] %s %s -> %s", _nome_posto, cidade_norm, combustivel, p.STATUS_NAO_ATENDIDA)
-        return PostoResultado(
-            posto=_nome_posto,
-            preco=None,
-            status=p.STATUS_NAO_ATENDIDA,
-            mensagem=None,
-        )
-
-    log.info("[%s] %s %s -> %s (R$ %.2f)", _nome_posto, cidade_norm, combustivel, p.STATUS_SUCESSO, preco)
-    return PostoResultado(
-        posto=_nome_posto,
-        preco=preco,
-        status=p.STATUS_SUCESSO,
-        mensagem=None,
-    )
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Servidor HTTP/REST de um posto de combustíveis.")
     parser.add_argument("--nome", required=True, help="Nome do posto (ex.: A, B, C, D)")
-    parser.add_argument("--host", default="0.0.0.0")
+    parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--porta", type=int, required=True)
     parser.add_argument("--anp", type=Path, required=True, help="Caminho do CSV com o recorte da ANP")
     parser.add_argument("--latencia-ms", type=int, default=0, help="Atraso artificial por consulta (ms)")

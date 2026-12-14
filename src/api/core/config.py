@@ -29,7 +29,9 @@ class Settings(BaseSettings):
     posto_d_url: str = "http://localhost:6004"
 
     # Timeouts
-    timeout_posto_s: float = 5.0
+    timeout_posto_s: float = Field(1.0, gt=0)
+    pausa_circuito_s: float = Field(5.0, gt=0)
+    modo_demo: bool = False
     timeout_client_s: float = 30.0
 
     # Logging

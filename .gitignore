@@ -47,3 +47,5 @@ resultados/*.txt
 .env.local
 *.pem
 *.key
+
+resultados/demo/

@@ -1,8 +1,7 @@
 """Agregador business logic service for FastAPI backend."""
 
 import time
-import logging
-from typing import Any
+from src.api.services.graficos import graficos
 
 from src.api.core.config import get_settings
 from src.api.core.logging import get_logger
@@ -10,7 +9,6 @@ from src.api.schemas.consulta import ConsultaRequest, ConsultaResponse, PostoRes
 from src.api.services.posto_client import PostoClient
 from src.protocolo import (
     STATUS_SUCESSO,
-    ESTRATEGIA_SEQUENCIAL,
     ESTRATEGIA_CONCORRENTE,
 )
 
@@ -62,6 +60,9 @@ class AgregadorService:
         )
 
         return ConsultaResponse(
+            graficos=graficos(
+                [r.model_dump() for r in sucessos], {r.posto: r.tempo_ms for r in brutas}
+            ),
             consulta=request,
             resultados=sucessos,
             indisponiveis=indisponiveis,

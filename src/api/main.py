@@ -7,7 +7,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from src.api.core.config import get_settings
 from src.api.core.logging import configure_logging, get_logger
 from src.api.dependencies import lifespan
-from src.api.routes import consultas, health
+from src.api.services.circuito import ativar_registro
+from src.api.routes import consultas, health, reservas
 
 log = get_logger(__name__)
 
@@ -19,6 +20,7 @@ async def app_lifespan(app: FastAPI):
     """Application lifespan with startup/shutdown logic."""
     # Startup
     configure_logging()
+    ativar_registro()
     log.info("Starting Agregador Combustíveis API on %s:%d", settings.host, settings.port)
     async with lifespan(app):
         yield
@@ -44,13 +46,14 @@ def create_app() -> FastAPI:
     # CORS middleware
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=["*"],  # Configure appropriately for production
+        allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
     )
 
     # Include routers
+    app.include_router(reservas.router)
     app.include_router(health.router)
     app.include_router(consultas.router)
 

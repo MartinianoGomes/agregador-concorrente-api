@@ -1,6 +1,6 @@
 """Schemas for consulta endpoints."""
 
-from typing import Literal, Optional
+from typing import Annotated, Literal, Optional
 from pydantic import BaseModel, Field, ConfigDict
 
 
@@ -57,8 +57,19 @@ class PostoConsultaRequest(BaseModel):
 class PostoResultado(BaseModel):
     """Individual posto response."""
 
+    nome: str | None = None
+    endereco: str | None = None
+    data_coleta: str | None = None
+    preco_normal: float | None = Field(None, gt=0, allow_inf_nan=False)
+    desconto_por_litro: float = Field(0, ge=0, allow_inf_nan=False)
+    promocao_ativa: bool = False
+    capacidade_litros: int | None = Field(None, ge=0)
+    litros_disponiveis: int | None = Field(None, ge=0)
+    tempo_ms: float = 0
+    circuito: Literal["CLOSED", "OPEN", "HALF-OPEN"] = "CLOSED"
+    tentativas: list[dict] = Field(default_factory=list)
     posto: str = Field(..., description="Identificador do posto (A, B, C, D)")
-    preco: Optional[float] = Field(default=None, description="Preço do combustível")
+    preco: Optional[float] = Field(default=None, gt=0, allow_inf_nan=False, description="Preço vigente por litro, promocional enquanto houver saldo")
     status: Literal["sucesso", "nao_atendida", "indisponivel", "timeout", "erro"] = Field(
         ..., description="Status da resposta do posto"
     )
@@ -68,7 +79,12 @@ class PostoResultado(BaseModel):
         json_schema_extra={
             "example": {
                 "posto": "A",
-                "preco": 6.19,
+                "preco_normal": 5.89,
+                "preco": 5.59,
+                "desconto_por_litro": 0.30,
+                "promocao_ativa": True,
+                "capacidade_litros": 32,
+                "litros_disponiveis": 32,
                 "status": "sucesso",
                 "mensagem": None,
             }
@@ -79,6 +95,7 @@ class PostoResultado(BaseModel):
 class ConsultaResponse(BaseModel):
     """Response model for combined consultation results."""
 
+    graficos: dict[str, str] = Field(default_factory=dict)
     consulta: ConsultaRequest
     resultados: list[PostoResultado] = Field(
         default_factory=list, description="Postos com sucesso, ordenados por preço"
@@ -100,14 +117,14 @@ class ConsultaResponse(BaseModel):
                     "estrategia": "concorrente",
                 },
                 "resultados": [
-                    {"posto": "B", "preco": 6.09, "status": "sucesso", "mensagem": None},
-                    {"posto": "A", "preco": 6.19, "status": "sucesso", "mensagem": None},
+                    {"posto": "B", "preco": 5.75, "preco_normal": 5.95, "desconto_por_litro": 0.20, "promocao_ativa": True, "litros_disponiveis": 86, "status": "sucesso"},
+                    {"posto": "A", "preco": 5.89, "preco_normal": 5.89, "promocao_ativa": False, "litros_disponiveis": 0, "status": "sucesso"},
                 ],
                 "indisponiveis": [
                     {"posto": "C", "preco": None, "status": "nao_atendida", "mensagem": None},
                     {"posto": "D", "preco": None, "status": "timeout", "mensagem": None},
                 ],
-                "menor_preco": {"posto": "B", "preco": 6.09},
+                "menor_preco": {"posto": "B", "preco": 5.75},
                 "tempo_ms": 612.5,
             }
         }
@@ -130,3 +147,17 @@ class HealthResponse(BaseModel):
             }
         }
     )
+
+class Pedido(PostoConsultaRequest):
+    pedido_id: str = Field(min_length=1, max_length=100, pattern=r"^[A-Za-z0-9_-]+$")
+    litros: int = Field(strict=True, gt=0, le=10000)
+
+
+class Controle(BaseModel):
+    duracao_s: int = Field(default=0, strict=True, ge=0, le=300)
+    indisponivel: bool = False
+    latencia_ms: int = Field(default=0, ge=0, le=30000)
+
+
+class Disputa(PostoConsultaRequest):
+    litros: list[Annotated[int, Field(strict=True, gt=0, le=10000)]] = Field(min_length=2, max_length=30)

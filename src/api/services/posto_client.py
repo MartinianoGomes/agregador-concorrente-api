@@ -1,24 +1,19 @@
 """HTTP client for posto services (GET with query params)."""
 
 import asyncio
-import logging
-import time
 from dataclasses import dataclass
 from typing import Any
 
 import httpx
-from pydantic import ValidationError
+from src.api.services.circuito import Circuito
 
 from src.api.core.config import get_settings
 from src.api.core.logging import get_logger
 from src.api.schemas.consulta import PostoResultado
 from src.protocolo import (
-    STATUS_ERRO,
     STATUS_INDISPONIVEL,
-    STATUS_NAO_ATENDIDA,
     STATUS_SUCESSO,
     STATUS_TIMEOUT,
-    normalizar_cidade,
 )
 
 log = get_logger(__name__)
@@ -43,6 +38,7 @@ class PostoClient:
             PostoConfig(nome="C", url=settings.posto_c_url),
             PostoConfig(nome="D", url=settings.posto_d_url),
         ]
+        self.circuitos = {p.nome: Circuito(p.nome, settings.pausa_circuito_s) for p in self.postos}
         self.timeout = settings.timeout_posto_s
         self._client: httpx.AsyncClient | None = None
 
@@ -54,99 +50,40 @@ class PostoClient:
         if self._client:
             await self._client.aclose()
 
-    async def _make_request(
-        self, posto: PostoConfig, combustivel: str, cidade: str
-    ) -> PostoResultado:
-        """Make HTTP GET request to a single posto with query params."""
-        if not self._client:
-            raise RuntimeError("PostoClient not initialized. Use async context manager.")
+    async def enviar(self, nome, metodo, rota, **kwargs):
+        posto = next((p for p in self.postos if p.nome == nome), None)
+        if not posto:
+            raise LookupError("Posto inexistente")
+        if self._client is None:
+            raise RuntimeError("Cliente HTTP não inicializado")
+        resposta = await self._client.request(metodo, posto.url + rota, **kwargs)
+        resposta.raise_for_status()
+        return resposta.json()
 
-        # Valida combustível localmente antes de fazer a requisição
-        from src.protocolo import COMBUSTIVEIS
-        if combustivel not in COMBUSTIVEIS:
-            log.warning("Posto %s: combustível inválido %s", posto.nome, combustivel)
-            return PostoResultado(
-                posto=posto.nome,
-                preco=None,
-                status=STATUS_ERRO,
-                mensagem=f"combustível inválido: {combustivel}",
-            )
-
-        params = {
-            "combustivel": combustivel,
-            "cidade": cidade,
-        }
-
-        try:
-            start = time.perf_counter()
-            response = await self._client.get(
-                f"{posto.url}/api/consulta",
-                params=params,
-                headers={"Accept": "application/json"},
-            )
-            elapsed_ms = (time.perf_counter() - start) * 1000
-
-            if response.is_success:
-                data = response.json()
-                return self._parse_response(posto.nome, data)
-            else:
-                log.warning(
-                    "Posto %s returned HTTP %d: %s",
-                    posto.nome,
-                    response.status_code,
-                    response.text,
+    async def _make_request(self, posto, combustivel, cidade):
+        async def chamada():
+            try:
+                dados = await self.enviar(
+                    posto.nome, "GET", "/api/consulta",
+                    params={"combustivel": combustivel, "cidade": cidade},
                 )
-                return PostoResultado(
-                    posto=posto.nome,
-                    preco=None,
-                    status=STATUS_ERRO,
-                    mensagem=f"HTTP {response.status_code}",
-                )
+                resultado = PostoResultado.model_validate(dados)
+                if resultado.posto != posto.nome or (
+                    resultado.status == STATUS_SUCESSO and resultado.preco is None
+                ):
+                    raise ValueError("Resposta inconsistente")
+                return resultado.model_dump()
+            except httpx.TimeoutException:
+                return dict(posto=posto.nome, status=STATUS_TIMEOUT, mensagem="Timeout")
+            except httpx.HTTPStatusError as exc:
+                codigo = exc.response.status_code
+                status = STATUS_INDISPONIVEL if codigo in (408, 429) or codigo >= 500 else "erro"
+                return dict(posto=posto.nome, status=status, mensagem=f"HTTP {codigo}")
+            except httpx.HTTPError as exc:
+                return dict(posto=posto.nome, status=STATUS_INDISPONIVEL, mensagem=str(exc))
 
-        except httpx.TimeoutException:
-            log.warning("Posto %s timeout after %.1fs", posto.nome, self.timeout)
-            return PostoResultado(
-                posto=posto.nome, preco=None, status=STATUS_TIMEOUT, mensagem="Timeout"
-            )
-        except httpx.ConnectError as e:
-            log.warning("Posto %s connection error: %s", posto.nome, e)
-            return PostoResultado(
-                posto=posto.nome,
-                preco=None,
-                status=STATUS_INDISPONIVEL,
-                mensagem="Connection refused",
-            )
-        except (httpx.HTTPError, ValidationError, ValueError) as e:
-            log.warning("Posto %s request error: %s", posto.nome, e)
-            return PostoResultado(
-                posto=posto.nome,
-                preco=None,
-                status=STATUS_ERRO,
-                mensagem=str(e),
-            )
-
-    def _parse_response(self, posto_nome: str, data: dict[str, Any]) -> PostoResultado:
-        """Parse and validate posto response."""
-        status = data.get("status", STATUS_ERRO)
-
-        if status == STATUS_SUCESSO:
-            preco = data.get("preco")
-            if preco is not None:
-                return PostoResultado(
-                    posto=posto_nome,
-                    preco=float(preco),
-                    status=STATUS_SUCESSO,
-                    mensagem=None,
-                )
-
-        # Non-success statuses
-        mensagem = data.get("mensagem")
-        return PostoResultado(
-            posto=posto_nome,
-            preco=None,
-            status=status,
-            mensagem=mensagem,
-        )
+        circuito = self.circuitos[posto.nome]
+        return PostoResultado(**await circuito.consultar(chamada, self.timeout))
 
     async def consultar_todos(
         self, combustivel: str, cidade: str, concorrente: bool = True
