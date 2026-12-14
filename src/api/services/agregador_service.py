@@ -8,8 +8,9 @@ from src.api.core.config import get_settings
 from src.api.core.logging import get_logger
 from src.api.schemas.consulta import ConsultaRequest, ConsultaResponse, PostoResultado
 from src.api.services.consulta_store import ConsultaStore
+from src.api.services.eventos import RegistroEventos
 from src.api.services.posto_client import PostoClient
-from src.protocolo import ESTRATEGIA_CONCORRENTE, consolidar
+from src.protocolo import ESTRATEGIA_CONCORRENTE, STATUS_NAO_ATENDIDA, consolidar
 
 log = get_logger(__name__)
 
@@ -17,9 +18,15 @@ log = get_logger(__name__)
 class AgregadorService:
     """Service for coordinating fuel price consultations across postos."""
 
-    def __init__(self, posto_client: PostoClient, store: ConsultaStore) -> None:
+    def __init__(
+        self,
+        posto_client: PostoClient,
+        store: ConsultaStore,
+        eventos: RegistroEventos | None = None,
+    ) -> None:
         self.posto_client = posto_client
         self.store = store
+        self.eventos = eventos
         self.settings = get_settings()
 
     def _consolidar(
@@ -66,9 +73,37 @@ class AgregadorService:
             tempo_ms=tempo_ms,
         )
         # Só chega aqui se a consulta e a consolidação deram certo.
-        return self.store.salvar(resposta)
+        salva = self.store.salvar(resposta)
+        self._registrar_consulta(salva, len(sucessos), indisponiveis)
+        return salva
+
+    def _registrar_consulta(
+        self,
+        resposta: ConsultaResponse,
+        sucessos: int,
+        indisponiveis: list[PostoResultado],
+    ) -> None:
+        """Registra o evento `consulta`. É parcial se alguém respondeu e algum posto falhou."""
+        if self.eventos is None:
+            return
+        falhou = any(r.status != STATUS_NAO_ATENDIDA for r in indisponiveis)
+        self.eventos.registrar(
+            "consulta",
+            consulta_id=resposta.consulta_id,
+            cidade=resposta.consulta.cidade,
+            combustivel=resposta.consulta.combustivel,
+            estrategia=resposta.consulta.estrategia,
+            tempo_ms=resposta.tempo_ms,
+            sucessos=sucessos,
+            indisponiveis=[{"posto": r.posto, "status": r.status} for r in indisponiveis],
+            parcial=sucessos > 0 and falhou,
+        )
 
 
-def get_agregador_service(posto_client: PostoClient, store: ConsultaStore) -> AgregadorService:
+def get_agregador_service(
+    posto_client: PostoClient,
+    store: ConsultaStore,
+    eventos: RegistroEventos | None = None,
+) -> AgregadorService:
     """Factory function for dependency injection."""
-    return AgregadorService(posto_client, store)
+    return AgregadorService(posto_client, store, eventos)

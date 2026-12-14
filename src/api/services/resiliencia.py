@@ -55,8 +55,10 @@ class CircuitBreaker:
         limite_falhas: int,
         espera_abertura_s: float,
         relogio: Callable[[], float] = time.monotonic,
+        ao_mudar: Callable[[EstadoCircuito, EstadoCircuito, int], None] | None = None,
     ) -> None:
         self.nome = nome
+        self._ao_mudar = ao_mudar
         self._limite_falhas = limite_falhas
         self._espera_abertura_s = espera_abertura_s
         self._relogio = relogio
@@ -70,7 +72,9 @@ class CircuitBreaker:
             return
         nivel = log.warning if novo is EstadoCircuito.OPEN else log.info
         nivel("Posto %s: circuito %s -> %s", self.nome, self._estado.value, novo.value)
-        self._estado = novo
+        anterior, self._estado = self._estado, novo
+        if self._ao_mudar is not None:
+            self._ao_mudar(anterior, novo, self._falhas)
 
     def permitir(self) -> bool:
         """Diz se uma chamada ao posto pode ser feita agora."""

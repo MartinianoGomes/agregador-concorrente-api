@@ -17,8 +17,8 @@ usado para simular latência de rede nos experimentos.
 from __future__ import annotations
 
 import argparse
+import asyncio
 import logging
-import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -32,6 +32,8 @@ from src.api.schemas.consulta import (
     HealthResponse,
     PostoConsultaRequest,
     PostoResultado,
+    SimulacaoPosto,
+    SimulacaoUpdate,
 )
 
 log = logging.getLogger("posto_http")
@@ -105,7 +107,7 @@ def create_app(nome_posto: str, anp_csv: Path, latencia_ms: int) -> FastAPI:
         cidade: str = Query(..., min_length=1, description="Nome da cidade"),
     ) -> PostoResultado:
         """Consulta via query parameters (GET)."""
-        return _processar_consulta(combustivel, cidade)
+        return await _processar_consulta(combustivel, cidade)
 
     @app.post(
         "/api/consulta",
@@ -119,7 +121,7 @@ def create_app(nome_posto: str, anp_csv: Path, latencia_ms: int) -> FastAPI:
     )
     async def consultar_post(request: PostoConsultaRequest) -> PostoResultado:
         """Consulta via JSON body (POST)."""
-        return _processar_consulta(request.combustivel, request.cidade)
+        return await _processar_consulta(request.combustivel, request.cidade)
 
     @app.post(
         "/admin/indisponivel",
@@ -147,10 +149,46 @@ def create_app(nome_posto: str, anp_csv: Path, latencia_ms: int) -> FastAPI:
         log.info("[%s] Posto marcado como DISPONÍVEL (restaurado)", _nome_posto)
         return {"status": "disponivel", "posto": _nome_posto}
 
+    @app.get(
+        "/admin/simulacao",
+        response_model=SimulacaoPosto,
+        summary="Ler a simulação de falhas",
+        description="Mostra se o posto está simulando indisponibilidade e o atraso artificial.",
+    )
+    async def get_simulacao() -> SimulacaoPosto:
+        """Estado atual da simulação."""
+        return SimulacaoPosto(
+            posto=_nome_posto, indisponivel=_indisponivel, latencia_ms=_latencia_ms
+        )
+
+    @app.put(
+        "/admin/simulacao",
+        response_model=SimulacaoPosto,
+        summary="Alterar a simulação de falhas",
+        description=(
+            "Atualização parcial: só os campos enviados mudam. "
+            "`latencia_ms` vai de 0 a 60000."
+        ),
+    )
+    async def put_simulacao(corpo: SimulacaoUpdate) -> SimulacaoPosto:
+        """Liga ou desliga indisponibilidade e atraso artificial sem reiniciar o posto."""
+        global _indisponivel, _latencia_ms
+        if corpo.indisponivel is not None:
+            _indisponivel = corpo.indisponivel
+        if corpo.latencia_ms is not None:
+            _latencia_ms = corpo.latencia_ms
+        log.warning(
+            "[%s] Simulação alterada: indisponivel=%s latencia_ms=%d",
+            _nome_posto, _indisponivel, _latencia_ms,
+        )
+        return SimulacaoPosto(
+            posto=_nome_posto, indisponivel=_indisponivel, latencia_ms=_latencia_ms
+        )
+
     return app
 
 
-def _processar_consulta(combustivel: str, cidade: str) -> PostoResultado:
+async def _processar_consulta(combustivel: str, cidade: str) -> PostoResultado:
     """Processa uma consulta de preço, aplicando validações e latência."""
     global _indisponivel
 
@@ -185,8 +223,9 @@ def _processar_consulta(combustivel: str, cidade: str) -> PostoResultado:
         )
 
     # Aplica latência artificial se configurada
+    # (asyncio.sleep: não trava o event loop, então /health e /admin seguem respondendo)
     if _latencia_ms > 0:
-        time.sleep(_latencia_ms / 1000.0)
+        await asyncio.sleep(_latencia_ms / 1000.0)
 
     # Normaliza cidade e busca preço
     cidade_norm = p.normalizar_cidade(cidade)

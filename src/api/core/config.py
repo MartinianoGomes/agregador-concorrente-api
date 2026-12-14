@@ -38,6 +38,10 @@ class Settings(BaseSettings):
     cb_limite_falhas: int = 3
     cb_espera_s: float = 10.0
 
+    # Registro de eventos (JSON Lines + buffer em memória). Caminho vazio = só memória.
+    eventos_log_path: str = "resultados/logs/eventos.jsonl"
+    eventos_memoria_max: int = 500
+
     # Consultas guardadas em memória (descarta a mais antiga ao passar do limite)
     consultas_max: int = 1000
 
